@@ -90,6 +90,22 @@ call `asleep`. Fall asleep refuses while any conversation, branches included, is
 running is finished or stopped first, and one waiting on an answer should be named in the handover. `prepare` again
 replaces the card.
 
+### Dream and fall asleep
+
+The user may press **Dream and fall asleep** (the Dream dialog, or a project's ⋯ menu in the rail) instead of Dream:
+it is their Fall asleep pressed in advance. The dream runs as above and the dream branch still asks them its
+proposals; nothing is decided for them. What changes:
+
+- Start no branch for the proposals they approve. Apply approved memory changes now with one `remember` batch; the
+  rest start in the next chapter.
+- Once the dream branch is concluded and its questions are answered or dismissed, dream wakes you with a `dream.ready`
+  input by itself. Call `prepare` then, with the approved proposals under a "Start these as branches" heading in the
+  handoff, each with its id, what to build and its evidence, so the new chapter starts them.
+- Then end your turn and start nothing: dream falls asleep by itself once no conversation is busy. You still never
+  call `asleep`.
+
+Cancel ("Stay in this chapter" on the armed line) disarms it; then the ordinary flow applies again.
+
 ## For the dream branch
 
 You coordinate the dream. You change nothing: no code, no memory, no settings. You read, analyse and propose.

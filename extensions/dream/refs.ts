@@ -45,21 +45,35 @@ export type Ask = {
 }
 
 /**
- * `{ prepared?, sleep?, dream?, ask? }` on conversation 1: the next chapter @ultimate prepared, the sleep into it, the
- * latest dream, and the open ask to dream.
+ * `{ prepared?, sleep?, dream?, ask?, armed? }` on conversation 1: the next chapter @ultimate prepared, the sleep into
+ * it, the latest dream, the open ask to dream, and `armed`, when the user pressed Dream and fall asleep: once the
+ * latest dream is concluded and its questions are settled, dream asks @ultimate to prepare, then falls asleep itself
+ * when nothing runs. Cancel, Stay in this chapter and every fall asleep attempt clear it.
  */
-export const DreamDoc = docRef<{ prepared?: Prepared; sleep?: Sleep; dream?: Dream; ask?: Ask }>(
-  'dream.next',
-)
+export const DreamDoc = docRef<{
+  prepared?: Prepared
+  sleep?: Sleep
+  dream?: Dream
+  ask?: Ask
+  armed?: Armed
+}>('dream.next')
+
+/**
+ * The user pressed Dream and fall asleep at `at`; `branch` is the dream it waits for: the one running then, or the next
+ * one @ultimate starts.
+ */
+export type Armed = { at: number; branch?: ConversationId }
 
 /**
  * A `dream.requested` entry in @ultimate's conversation: the dream was started, by the user's Dream button or Start on
  * the ask of a built-in `automation` (`pause`: how long the user had been away, ms); `agent` when @ultimate pressed
- * Start in the user's place. A `dream.asked` entry carries the same `automation` when its fire opened the ask.
+ * Start in the user's place; `sleep` when the user pressed Dream and fall asleep. A `dream.asked` entry carries the
+ * same `automation` when its fire opened the ask.
  */
 export type RequestedEntry = {
   automation?: { id: string; name: string; pause?: number }
   agent?: true
+  sleep?: true
 }
 
 /** The new chapter's first card, including what was carried over. */
@@ -73,9 +87,15 @@ export type ChapterEntry = {
 
 /**
  * No arguments: ask @ultimate to dream now, with the open ask's parked handoff when there is one, and close the ask.
- * @ultimate may call it only in the user's place during a hands-off goal.
+ * `{ sleep: true }` (the user only) also arms falling asleep after it. @ultimate may call it only in the user's place
+ * during a hands-off goal, never with `sleep`.
  */
-export const StartAction = actionRef<null, { requested: true }>('dream', 'start')
+export const StartAction = actionRef<null | { sleep?: boolean }, { requested: true }>(
+  'dream',
+  'start',
+)
+/** No arguments: the user cancels falling asleep after the dream. User-only. */
+export const DisarmAction = actionRef<null, { armed: false }>('dream', 'disarm')
 /** `{ handoff }`: @ultimate parks its handoff on the open ask, for Start to launch. */
 export const ParkAction = actionRef<{ handoff: string }, { parked: number }>('dream', 'park')
 /** `{ until }` (epoch ms) or `{ idle: true }`: hide the open ask until then, or while anything runs. User-only. */

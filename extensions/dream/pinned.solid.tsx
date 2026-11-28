@@ -21,46 +21,64 @@ export function DreamStatus() {
   const prepared = () =>
     stage() === 'none' || stage() === 'asleep' ? undefined : dream()?.doc.prepared
   const waking = createMemo(() => stage() === 'woke' || stage() === 'preparing')
+  const armed = createMemo(
+    () => !!dream()?.doc.armed && stage() !== 'sleeping' && stage() !== 'failed',
+  )
   return (
     <Show
-      when={waking()}
+      when={!armed()}
       fallback={
-        <Show when={prepared()}>
-          {(chapter) => (
-            <StatusButton
-              class="min-w-0"
-              data-dream-status={chapter().chapter}
-              onClick={() => setNext(true)}
-              title={`Chapter ${chapter().chapter} is prepared: show the Fall asleep card`}
-            >
-              <MoonIcon class="size-3 shrink-0 text-brand" />
-              <span class="truncate">
-                {stage() === 'failed'
-                  ? 'falling asleep failed'
-                  : stage() === 'sleeping'
-                    ? 'falling asleep'
-                    : 'ready to fall asleep'}
-              </span>
-            </StatusButton>
-          )}
-        </Show>
+        <StatusButton
+          class="min-w-0"
+          data-dream-status="armed"
+          onClick={() => setAwake(true)}
+          title="You pressed Dream and fall asleep: this chapter ends by itself once the dream is done"
+        >
+          <MoonIcon class="size-3 shrink-0 text-brand" />
+          <span class="truncate">falls asleep after the dream</span>
+        </StatusButton>
       }
     >
-      <StatusButton
-        class="min-w-0"
-        data-dream-status={stage()}
-        onClick={() => setAwake(true)}
-        title={
-          stage() === 'woke'
-            ? 'The dream is done: fall asleep into a fresh chapter'
-            : '@ultimate is preparing the next chapter'
+      <Show
+        when={waking()}
+        fallback={
+          <Show when={prepared()}>
+            {(chapter) => (
+              <StatusButton
+                class="min-w-0"
+                data-dream-status={chapter().chapter}
+                onClick={() => setNext(true)}
+                title={`Chapter ${chapter().chapter} is prepared: show the Fall asleep card`}
+              >
+                <MoonIcon class="size-3 shrink-0 text-brand" />
+                <span class="truncate">
+                  {stage() === 'failed'
+                    ? 'falling asleep failed'
+                    : stage() === 'sleeping'
+                      ? 'falling asleep'
+                      : 'ready to fall asleep'}
+                </span>
+              </StatusButton>
+            )}
+          </Show>
         }
       >
-        <MoonIcon class="size-3 shrink-0 text-brand" />
-        <span class="truncate">
-          {stage() === 'woke' ? 'dream done · fall asleep' : 'preparing the next chapter'}
-        </span>
-      </StatusButton>
+        <StatusButton
+          class="min-w-0"
+          data-dream-status={stage()}
+          onClick={() => setAwake(true)}
+          title={
+            stage() === 'woke'
+              ? 'The dream is done: fall asleep into a fresh chapter'
+              : '@ultimate is preparing the next chapter'
+          }
+        >
+          <MoonIcon class="size-3 shrink-0 text-brand" />
+          <span class="truncate">
+            {stage() === 'woke' ? 'dream done · fall asleep' : 'preparing the next chapter'}
+          </span>
+        </StatusButton>
+      </Show>
     </Show>
   )
 }

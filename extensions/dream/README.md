@@ -23,6 +23,16 @@ A dream is ordinary work; code keeps only which branch is the dream, so its end 
    status line until it is slept into. A second `prepare` replaces it.
 6. **Asleep.** The user presses Fall asleep on the card (`asleep`, below).
 
+**Dream and fall asleep** (`start {sleep: true}`, user-only with `sleep`) presses Fall asleep in advance: it writes
+`dream.next.armed { at, branch? }`, where `branch` is the dream running then or, once the `dream-branch` reactor marks
+it, the next one. A watcher on each commit that changes a task, `dream.next`, the UI state (concluded ids) or the
+message log, and once on open, runs `advanceArmed`: when the armed dream is concluded and no question it asked the
+user is open, it calls `ready` for the user (once: `dream.asked`); when a chapter is prepared after the dream and no
+conversation has a live non-background task, it runs `asleep`. Falling asleep clears `armed`, so it never retries in
+a loop; a failure shows on the Fall asleep card as usual. `disarm` (user-only, the armed line's Stay in this chapter)
+and `dismiss` clear it. The busy check reads the harness's live tasks, not the conversation list, which updates only
+in a batch after the commit that ends a turn.
+
 ### Built-in triggers
 
 Dream ships two ordinary context automations that subscribe @ultimate (`built-ins.ts`): **Dream before compaction**

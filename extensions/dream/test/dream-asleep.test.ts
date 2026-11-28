@@ -81,6 +81,12 @@ async function fixture() {
     harness: () => ({
       hold,
       resume: () => harness.resume(),
+      inspect: async () => ({
+        tasks: host
+          .conversations()
+          .filter((item) => item.busy)
+          .map((item) => ({ record: { conversationId: item.id, background: false } })),
+      }),
       commit: async (run: Parameters<Harness['commit']>[0]) => {
         const result = await harness.commit(run, context)
         const sleep = (await harness.snapshot(Next, ROOT_CONVERSATION_ID, context))?.sleep

@@ -5,13 +5,17 @@ import type { RequestedEntry } from './refs.ts'
 const awayFor = (ms: number) => `${Math.max(1, Math.round(ms / 3600_000))} h`
 
 export function ReadyCard(props: { entry: EntryRecord }) {
-  const branch = () => (props.entry.data as { branch?: number } | undefined)?.branch
+  const data = () => props.entry.data as { branch?: number; armed?: true } | undefined
   return (
-    <Card data-dream-ready={branch()}>
+    <Card data-dream-ready={data()?.branch}>
       <p class="flex flex-wrap items-center gap-2 px-3 py-2 font-mono text-[11px] text-muted-foreground">
         <MoonIcon class="size-3.5 text-brand" />
         <span class="text-foreground">Fall asleep</span>
-        <span>you pressed it after dream #{branch()} · preparing the next chapter</span>
+        <span>
+          {data()?.armed
+            ? `you pressed it before dream #${data()?.branch} · preparing the next chapter`
+            : `you pressed it after dream #${data()?.branch} · preparing the next chapter`}
+        </span>
       </p>
     </Card>
   )
@@ -22,7 +26,8 @@ function triggerText(automation: NonNullable<RequestedEntry['automation']>) {
 }
 
 function requestText(data: RequestedEntry | undefined) {
-  if (!data?.automation) return 'you pressed Dream'
+  if (!data?.automation)
+    return data?.sleep ? 'you pressed Dream and fall asleep' : 'you pressed Dream'
   return `${data.agent ? 'I pressed Start · ' : ''}${triggerText(data.automation)}`
 }
 

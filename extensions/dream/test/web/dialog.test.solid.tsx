@@ -9,7 +9,7 @@ import { DreamDialog, dreamDialog } from '../../modal.solid.tsx'
 import { StartAction } from '../../refs.ts'
 
 const { act, talk } = vi.hoisted(() => ({
-  act: vi.fn<(ref: typeof StartAction, args: null) => Promise<void>>(),
+  act: vi.fn<(ref: typeof StartAction, args: null | { sleep: true }) => Promise<void>>(),
   talk: vi.fn<() => Promise<string>>(),
 }))
 vi.mock('../../../../web/src/sdk/client.ts', async () => {
@@ -43,4 +43,18 @@ it('keeps the dream dialog open on refusal, then starts and opens the standing c
   expect(act).toHaveBeenLastCalledWith(StartAction, null)
   expect(talk).toHaveBeenCalledOnce()
   await expect(talk.mock.results[0].value).resolves.toBe('agent')
+})
+
+it('arms falling asleep from Fall asleep after dreaming', async () => {
+  act.mockResolvedValueOnce(undefined)
+  talk.mockResolvedValueOnce('agent')
+  store.setUi({ dialogs: { [dreamDialog]: true } })
+  renderSolid(() => <DreamDialog />)
+  const sleep = agent
+    .snapshot()
+    .find((item) => !item.offPage && item.label === 'Fall asleep after dreaming')
+  expect(await agent.act({ steps: [{ ref: sleep!.ref, action: 'press' }] })).toMatchObject({
+    ok: true,
+  })
+  expect(act).toHaveBeenLastCalledWith(StartAction, { sleep: true })
 })

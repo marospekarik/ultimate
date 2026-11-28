@@ -20,7 +20,7 @@ import { ContextUsageDoc } from '../../conversations/api.ts'
 import { SubmitAfter, submitAfter } from '../../conversations/submit.ts'
 import automations, { actions as automationActions, Automations } from '../../automations/server.ts'
 import { Hold } from '../../automations/api.ts'
-import dream, { actions, branched, Next, toolStats, userActions } from '../server.ts'
+import dream, { actions, advanceArmed, branched, Next, toolStats, userActions } from '../server.ts'
 import { buildSeed } from '../seed.ts'
 import {
   AUTOMATION_NAME,
@@ -59,11 +59,16 @@ async function fixture() {
   const tokens = [...lineageDocs, Messages, Todos]
   const resources = new Map<string, unknown>()
   const events = eventHost(() => opened.harness, 'test')
+  const concluded = new Set<ConversationId>()
+  const open: { message: number; conversation: ConversationId; at: number; text: string }[] = []
   const services = apis(
     new Map<string, unknown>([
-      ['messages', { send: async () => ({}), dropped: async () => {} }],
+      [
+        'messages',
+        { send: async () => ({}), dropped: async () => {}, openQuestions: async () => open },
+      ],
       ['lineage', { rootOf: async () => undefined }],
-      ['conversations', { submitAfter }],
+      ['conversations', { submitAfter, concluded: async () => concluded }],
       [
         'subagents',
         {
@@ -150,6 +155,8 @@ async function fixture() {
     host,
     harness,
     ultimate,
+    concluded,
+    open,
     own,
     ownPause,
     ids,
@@ -340,7 +347,7 @@ it('dreams once per chapter: neither built-in fires after a dream ran in it', as
 
 it("asks @ultimate to dream on the user's Dream, prepares the next chapter, and replaces it", async () => {
   const f = await fixture()
-  expect(userActions).toEqual(['ready', 'dismiss', 'asleep', 'switch', 'later', 'skip'])
+  expect(userActions).toEqual(['ready', 'dismiss', 'disarm', 'asleep', 'switch', 'later', 'skip'])
   expect(await actions.start(null, f.call)).toEqual({ requested: true })
   await until(async () => (await f.requests()).length === 1)
   expect((await f.requests())[0].type).toBe('input')
@@ -422,6 +429,72 @@ it("marks the branch a dream request's turn started as the dream, and asks @ulti
   expect((await dreamOf())?.asked).toBe(asked)
   await until(async () => (await f.requests()).length === 1)
   expect(await f.requests()).toEqual([{ requestId: `dream.ready:${asked}`, type: 'input' }])
+})
+
+it('falls asleep after an armed dream once its questions are settled and nothing runs', async () => {
+  const f = await fixture()
+  const doc = async () => (await f.harness.snapshot(Next, ROOT_CONVERSATION_ID, context))!
+  f.host.restart = vi.fn<ExtensionHost['restart']>(async () => 'Restart refused')
+  await expect(actions.start({ sleep: true }, f.agentCall)).rejects.toThrow('Only the user')
+  await actions.start({ sleep: true }, f.call)
+  expect((await doc()).armed).toEqual({ at: expect.any(Number) })
+  await until(async () => (await f.requests()).length === 1)
+  await f.harness.waitForIdle(context)
+  const call = await f.harness.commit(
+    async (tx) =>
+      (
+        await tx.appendEntry(f.ultimate, {
+          kind: 'pi.assistant',
+          model: [{ role: 'assistant', content: [], stopReason: 'toolUse' } as never],
+        })
+      ).id,
+    context,
+  )
+  const branch = 902 as ConversationId
+  await f.harness.commit(
+    (tx) => branched(tx, { id: branch, by: f.ultimate, call, at: Date.now() }),
+    context,
+  )
+  expect((await doc()).armed?.branch).toBe(branch)
+  await advanceArmed(f.host)
+  expect((await doc()).dream?.asked).toBeUndefined()
+  f.concluded.add(branch)
+  f.open.push({ message: 1, conversation: branch, at: 1, text: 'Proposals' })
+  await advanceArmed(f.host)
+  expect((await doc()).dream?.asked).toBeUndefined()
+  f.open.length = 0
+  await advanceArmed(f.host)
+  await advanceArmed(f.host)
+  const readies = (await f.requests()).filter((item) => item.requestId.startsWith('dream.ready'))
+  expect(readies).toEqual([{ requestId: expect.any(String), type: 'input' }])
+  await f.harness.waitForIdle(context)
+  await actions.prepare(
+    { chapter: 'fresh-roots', learned: ['One.', 'Two.', 'Three.'], handoff: 'Start these.' },
+    f.call,
+  )
+  await until(async () => (await doc()).sleep !== undefined)
+  await until(
+    async () => !['seeding', 'backing up', 'switching'].includes((await doc()).sleep!.phase),
+  )
+  const slept = await doc()
+  expect(slept.armed).toBeUndefined()
+  expect(slept.sleep).toMatchObject({
+    chapter: 'fresh-roots',
+    phase: 'failed',
+    error: 'Error: Restart refused',
+  })
+  expect(f.host.restart).toHaveBeenCalledOnce()
+})
+
+it('Stay in this chapter and Cancel disarm Dream and fall asleep', async () => {
+  const f = await fixture()
+  const armed = async () => (await f.harness.snapshot(Next, ROOT_CONVERSATION_ID, context))?.armed
+  await actions.start({ sleep: true }, f.call)
+  await actions.disarm(null, f.call)
+  expect(await armed()).toBeUndefined()
+  await actions.start({ sleep: true }, f.call)
+  await actions.dismiss(null, f.call)
+  expect(await armed()).toBeUndefined()
 })
 
 it('reads tool numbers from the trace, with unused tools and frequent errors', async () => {

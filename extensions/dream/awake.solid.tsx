@@ -15,7 +15,7 @@ import {
 import { meansNone } from '../../lib/errors.shared.ts'
 import { useConcludedSince } from '../conversations/ui.solid.tsx'
 import { talkToUltimate } from '../subagents/ui.solid.tsx'
-import { DismissAction, DreamDoc, ReadyAction } from './refs.ts'
+import { DisarmAction, DismissAction, DreamDoc, ReadyAction } from './refs.ts'
 import { dreamStage } from './stage.web.ts'
 
 export const nextDialog = 'dream.next'
@@ -33,11 +33,67 @@ export function useAwake() {
   const dream = useDreamStage()
   return createMemo(() => {
     const { doc, stage } = dream() ?? {}
+    if (doc?.armed && stage !== 'failed' && stage !== 'sleeping')
+      return { phase: 'armed' as const, stage }
     if (stage === 'woke' || stage === 'preparing') return { phase: stage }
     if (stage === 'prepared' || stage === 'sleeping' || stage === 'failed')
       return { phase: 'prepared' as const, chapter: doc!.prepared!.chapter }
     return undefined
   })
+}
+
+function ArmedSection(props: { stage?: string; onAct?: () => void; place: string }) {
+  const [failure, setFailure] = createSignal<string>()
+  const cancel = async () => {
+    setFailure(undefined)
+    try {
+      await api.action(DisarmAction, null)
+      props.onAct?.()
+    } catch (error) {
+      setFailure(errorMessage(error))
+    }
+  }
+  return (
+    <section
+      aria-label="Dream and fall asleep"
+      class="mx-2 mb-1.5 rounded-md border border-l-2 border-border/70 border-l-brand/60 bg-muted/30 px-2.5 py-2"
+      data-dream-awake="armed"
+    >
+      <p class="flex items-start gap-1.5 text-[12px] leading-snug">
+        <MoonIcon class="mt-px size-3.5 shrink-0 text-brand" />
+        <span class="text-foreground">
+          {props.stage === 'prepared'
+            ? 'Falling asleep when nothing runs'
+            : props.stage === 'preparing'
+              ? 'Preparing the next chapter'
+              : 'Falls asleep after the dream'}
+        </span>
+      </p>
+      <p class="mt-1 ml-5 text-[11.5px] leading-snug text-muted-foreground">
+        {props.stage === 'prepared'
+          ? 'The handover is written; the switch waits for running work to finish.'
+          : 'Once you have answered its proposals, I write my handover and fall asleep by myself.'}
+      </p>
+      {failure() && (
+        <p class="mt-1 ml-5 text-[11.5px] leading-snug text-error" role="alert">
+          {failure()}
+        </p>
+      )}
+      <div class="mt-1.5 ml-5">
+        <Button
+          size={null}
+          variant={null}
+          aria-label={`Cancel falling asleep from the ${props.place}`}
+          class="font-mono text-[11px] font-normal text-muted-foreground hover:text-foreground"
+          data-dream-awake-disarm
+          onClick={cancel}
+          type="button"
+        >
+          Stay in this chapter
+        </Button>
+      </div>
+    </section>
+  )
 }
 
 export function AwakeSection(props: { onAct?: () => void }) {
@@ -70,88 +126,99 @@ export function AwakeSection(props: { onAct?: () => void }) {
   return (
     <Show when={current()}>
       {(awake) => (
-        <section
-          aria-label="Fall asleep"
-          class="mx-2 mb-1.5 rounded-md border border-l-2 border-border/70 border-l-brand/60 bg-muted/30 px-2.5 py-2"
-          data-dream-awake={awake().phase}
+        <Show
+          when={awake().phase !== 'armed'}
+          fallback={
+            <ArmedSection
+              onAct={props.onAct}
+              place={place()}
+              stage={(awake() as { stage?: string }).stage}
+            />
+          }
         >
-          <p class="flex items-start gap-1.5 text-[12px] leading-snug">
-            <MoonStarIcon class="mt-px size-3.5 shrink-0 text-brand" />
-            <span class="text-foreground">
-              {awake().phase === 'prepared'
-                ? `Chapter ${awake().chapter} is ready`
-                : awake().phase === 'preparing'
-                  ? 'Preparing the next chapter'
-                  : 'The dream is done'}
-            </span>
-          </p>
-          <p class="mt-1 ml-5 text-[11.5px] leading-snug text-muted-foreground">
-            {awake().phase === 'prepared'
-              ? 'Fall asleep when you are ready: my handover carries the open work.'
-              : awake().phase === 'preparing'
-                ? '@ultimate is writing its handover; Fall asleep follows.'
-                : 'Time to fall asleep: @ultimate writes its handover, then you confirm.'}
-          </p>
-          {failure() && (
-            <p class="mt-1 ml-5 text-[11.5px] leading-snug text-error" role="alert">
-              {failure()}
+          <section
+            aria-label="Fall asleep"
+            class="mx-2 mb-1.5 rounded-md border border-l-2 border-border/70 border-l-brand/60 bg-muted/30 px-2.5 py-2"
+            data-dream-awake={awake().phase}
+          >
+            <p class="flex items-start gap-1.5 text-[12px] leading-snug">
+              <MoonStarIcon class="mt-px size-3.5 shrink-0 text-brand" />
+              <span class="text-foreground">
+                {awake().phase === 'prepared'
+                  ? `Chapter ${awake().chapter} is ready`
+                  : awake().phase === 'preparing'
+                    ? 'Preparing the next chapter'
+                    : 'The dream is done'}
+              </span>
             </p>
-          )}
-          <div class="mt-1.5 ml-5 flex flex-wrap items-center gap-x-3 gap-y-1">
-            {awake().phase === 'preparing' ? (
-              <Button
-                size={null}
-                variant={null}
-                aria-label={`Open @ultimate from the ${place()}`}
-                class="flex items-center gap-1.5 font-mono text-[11px] font-normal text-foreground/85 hover:text-foreground"
-                onClick={() => {
-                  props.onAct?.()
-                  return openUltimate().catch(meansNone)
-                }}
-                type="button"
-              >
-                <LoaderCircleIcon class="size-3 text-brand motion-safe:animate-spin" />
-                Open @ultimate
-              </Button>
-            ) : (
-              <Button
-                size={null}
-                variant={null}
-                aria-label={`Continue to fall asleep in the ${place()}`}
-                class="flex items-center gap-1.5 rounded-md border border-brand/50 px-2 py-0.5 text-[12px] font-normal text-foreground transition-colors outline-none hover:border-brand hover:bg-brand/10 focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
-                data-dream-awake-asleep
-                disabled={busy()}
-                onClick={() => {
-                  if (awake().phase !== 'prepared') return ready()
-                  props.onAct?.()
-                  return openNext(true)
-                }}
-                type="button"
-              >
-                {busy() ? (
+            <p class="mt-1 ml-5 text-[11.5px] leading-snug text-muted-foreground">
+              {awake().phase === 'prepared'
+                ? 'Fall asleep when you are ready: my handover carries the open work.'
+                : awake().phase === 'preparing'
+                  ? '@ultimate is writing its handover; Fall asleep follows.'
+                  : 'Time to fall asleep: @ultimate writes its handover, then you confirm.'}
+            </p>
+            {failure() && (
+              <p class="mt-1 ml-5 text-[11.5px] leading-snug text-error" role="alert">
+                {failure()}
+              </p>
+            )}
+            <div class="mt-1.5 ml-5 flex flex-wrap items-center gap-x-3 gap-y-1">
+              {awake().phase === 'preparing' ? (
+                <Button
+                  size={null}
+                  variant={null}
+                  aria-label={`Open @ultimate from the ${place()}`}
+                  class="flex items-center gap-1.5 font-mono text-[11px] font-normal text-foreground/85 hover:text-foreground"
+                  onClick={() => {
+                    props.onAct?.()
+                    return openUltimate().catch(meansNone)
+                  }}
+                  type="button"
+                >
                   <LoaderCircleIcon class="size-3 text-brand motion-safe:animate-spin" />
-                ) : (
-                  <MoonIcon class="size-3 text-brand" />
-                )}
-                Fall asleep…
-              </Button>
-            )}
-            {awake().phase !== 'prepared' && (
-              <Button
-                size={null}
-                variant={null}
-                aria-label={`Stay in this chapter from the ${place()}`}
-                class="font-mono text-[11px] font-normal text-muted-foreground hover:text-foreground"
-                data-dream-awake-dismiss
-                disabled={busy()}
-                onClick={() => run(() => api.action(DismissAction, null))}
-                type="button"
-              >
-                Stay in this chapter
-              </Button>
-            )}
-          </div>
-        </section>
+                  Open @ultimate
+                </Button>
+              ) : (
+                <Button
+                  size={null}
+                  variant={null}
+                  aria-label={`Continue to fall asleep in the ${place()}`}
+                  class="flex items-center gap-1.5 rounded-md border border-brand/50 px-2 py-0.5 text-[12px] font-normal text-foreground transition-colors outline-none hover:border-brand hover:bg-brand/10 focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
+                  data-dream-awake-asleep
+                  disabled={busy()}
+                  onClick={() => {
+                    if (awake().phase !== 'prepared') return ready()
+                    props.onAct?.()
+                    return openNext(true)
+                  }}
+                  type="button"
+                >
+                  {busy() ? (
+                    <LoaderCircleIcon class="size-3 text-brand motion-safe:animate-spin" />
+                  ) : (
+                    <MoonIcon class="size-3 text-brand" />
+                  )}
+                  Fall asleep…
+                </Button>
+              )}
+              {awake().phase !== 'prepared' && (
+                <Button
+                  size={null}
+                  variant={null}
+                  aria-label={`Stay in this chapter from the ${place()}`}
+                  class="font-mono text-[11px] font-normal text-muted-foreground hover:text-foreground"
+                  data-dream-awake-dismiss
+                  disabled={busy()}
+                  onClick={() => run(() => api.action(DismissAction, null))}
+                  type="button"
+                >
+                  Stay in this chapter
+                </Button>
+              )}
+            </div>
+          </section>
+        </Show>
       )}
     </Show>
   )

@@ -50,11 +50,11 @@ export function DreamDialog() {
 function Body(props: { onClose: () => void }) {
   const [starting, setStarting] = createSignal(false)
   const [failure, setFailure] = createSignal<string>()
-  const start = async (source: Parameters<typeof writingAs>[0]) => {
+  const start = async (source: Parameters<typeof writingAs>[0], sleep: boolean) => {
     setStarting(true)
     setFailure(undefined)
     try {
-      await api.action(StartAction, null)
+      await api.action(StartAction, sleep ? { sleep: true } : null)
       const close = props.onClose
       await writingAs(source, async () => {
         close()
@@ -121,9 +121,19 @@ function Body(props: { onClose: () => void }) {
             Not now
           </Button>
           <Button
+            data-dream-start-sleep
+            disabled={starting()}
+            onClick={(_, details) => start(details.source, true)}
+            size="sm"
+            title="Dream, and once you have answered its proposals fall asleep into a fresh chapter by itself"
+            variant="outline"
+          >
+            Fall asleep after dreaming
+          </Button>
+          <Button
             data-dream-start
             disabled={starting()}
-            onClick={(_, details) => start(details.source)}
+            onClick={(_, details) => start(details.source, false)}
             size="sm"
           >
             {starting() && <LoaderCircleIcon class="motion-safe:animate-spin" />}

@@ -1,9 +1,15 @@
 import { defineDoc } from '@earendil-works/pi-durable'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { DreamDoc } from './refs.ts'
-import type { Ask, Dream, Prepared, Sleep } from './refs.ts'
+import type { Armed, Ask, Dream, Prepared, Sleep } from './refs.ts'
 
-export const Next = defineDoc<{ prepared?: Prepared; sleep?: Sleep; dream?: Dream; ask?: Ask }>({
+export const Next = defineDoc<{
+  prepared?: Prepared
+  sleep?: Sleep
+  dream?: Dream
+  ask?: Ask
+  armed?: Armed
+}>({
   kind: DreamDoc.kind,
   checkpointWhen: checkpointEvery(100),
   version: 1,
