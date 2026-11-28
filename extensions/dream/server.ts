@@ -11,8 +11,8 @@ import {
   chapterFiles,
   chapterName,
   PENDING_CHAPTER,
+  prepareChapterRequest,
   readChapters,
-  requestChapter,
 } from '../../lib/chapters.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { CloudApi } from '../cloud/api.ts'
@@ -20,6 +20,7 @@ import { ConversationsApi } from '../conversations/api.ts'
 import { Messages, MessagesApi } from '../messages/api.ts'
 import { onCommit } from '../../lib/commits.ts'
 import { UiState } from '../../shared/ui-state.ts'
+import { PauseApi } from '../pause/api.ts'
 import { Standing, Started as StandingStarted } from '../subagents/api.ts'
 import { Fired, Hold } from '../automations/api.ts'
 import { Branched } from '../lineage/api.ts'
@@ -74,7 +75,9 @@ export async function branched(
   if (requested === undefined || requested <= (doc.dream?.requested ?? 0)) return
   doc.dream = { branch: id, requested, at }
   delete doc.ask
-  if (doc.armed && doc.armed.branch === undefined) doc.armed.branch = id
+  if (doc.armed?.branch === undefined) {
+    if (doc.armed) doc.armed.branch = id
+  } else delete doc.armed
 }
 
 const LEARNED_LINES = 3
@@ -211,18 +214,22 @@ async function restartChapter(
   name: string,
   backupBeforeRestart?: () => Promise<unknown>,
 ): Promise<never> {
-  await requestChapter(host.home, name, process.pid)
+  const writePendingChapter = prepareChapterRequest(host.home, name, process.pid)
+  let held: ReturnType<ExtensionHost['harness']> | undefined
   try {
     await backupBeforeRestart?.()
     throw new Error(
       await host.restart(async () => {
         await requireNoWorkParkedBySwitch(host)
         // Pi upstream: @earendil-works/pi-durable@1.6.0 — patched Harness.hold() keeps the scheduler from starting tasks.
-        host.harness().hold()
+        held = host.harness()
+        held.hold()
+        await writePendingChapter()
       }),
     )
   } finally {
     await rm(join(host.home, PENDING_CHAPTER), { force: true })
+    if (held && held === host.harness() && !host.want(PauseApi)?.paused()) held.release()
   }
 }
 
@@ -320,6 +327,7 @@ async function askToPrepare(host: ExtensionHost, armed: boolean) {
     if (!doc.dream) throw new Error('No dream to wake from: start one with Dream')
     if (doc.prepared && doc.prepared.at > doc.dream.at)
       throw new Error(`Chapter ${doc.prepared.chapter} is already prepared`)
+    if (armed && (doc.armed?.branch !== doc.dream.branch || doc.dream.asked)) return undefined
     const at = Date.now()
     doc.dream.asked = at
     delete doc.dream.dismissed
@@ -335,7 +343,7 @@ async function askToPrepare(host: ExtensionHost, armed: boolean) {
     })
     return at
   }, context)
-  host.harness().resume()
+  if (asked !== undefined) host.harness().resume()
   return asked
 }
 
@@ -506,7 +514,7 @@ export const actions = {
     }, context),
   ),
   ready: implementAction(ReadyAction, async (_args, { host }) => ({
-    asked: await askToPrepare(host, false),
+    asked: (await askToPrepare(host, false))!,
   })),
   dismiss: implementAction(DismissAction, async (_args, { host }) => {
     await host.harness().commit(async (tx) => {
