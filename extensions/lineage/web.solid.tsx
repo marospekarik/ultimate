@@ -164,12 +164,14 @@ const kindSections = [
   ['decision', 'Decisions'],
   ['fact', 'Facts'],
   ['lesson', 'Lessons'],
+  ['archive', 'Archived'],
 ] as const
 
 const kindDots: Record<MemoryItem['kind'], string> = {
   decision: 'bg-brand',
   fact: 'bg-muted-foreground/60',
   lesson: 'bg-amber-500',
+  archive: 'bg-muted-foreground/30',
 }
 
 function MemorySurface() {
@@ -245,7 +247,7 @@ function RootMemory(props: {
         when={slugs().length > 0}
         fallback={
           <p class="py-8 text-[12.5px] text-muted-foreground">
-            No memories yet. @ultimate keeps decisions, facts and lessons here as branches land.
+            No memories yet. @ultimate keeps what future branches need here as work lands.
           </p>
         }
       >
@@ -335,7 +337,8 @@ export default defineWebExtension({
       id: MEMORY_SURFACE,
       title: 'Memory',
       icon: Brain,
-      description: 'What every new branch starts from: decisions, facts and lessons',
+      description:
+        'What every new branch starts from: decisions, facts, lessons and archived features',
       order: MEMORY_AFTER_REVIEW_ORDER,
       component: MemorySurface,
     },
