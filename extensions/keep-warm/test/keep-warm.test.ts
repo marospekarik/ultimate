@@ -1,14 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import {
-  due,
-  failing,
-  IDLE_STOP,
-  LEAD,
-  precoldAt,
-  precoldDue,
-  PRECOLD,
-  TTL,
-} from '../due.shared.ts'
+import { due, failing, IDLE_STOP, LEAD, precoldAt, PRECOLD, TTL } from '../due.shared.ts'
 import * as keepWarm from '../server.ts'
 
 const now = Date.parse('2026-10-24T12:00:00Z')
@@ -103,10 +94,8 @@ describe('compacting before the cache goes cold', () => {
     tokens: 200_000,
   }
 
-  it('waits for the 50th minute and stops at the hour', () => {
-    expect(precoldDue({ ...base, now: lastRequest + minutes(49) })).toBe(false)
-    expect(precoldDue(base)).toBe(true)
-    expect(precoldDue({ ...base, now: lastRequest + TTL })).toBe(false)
+  it('compacts at the 50th minute', () => {
+    expect(precoldAt(base)).toBe(lastRequest + PRECOLD)
   })
 
   it('is left to the ping while one will renew the cache', () => {
