@@ -24,6 +24,7 @@ export {
  */
 export { AgentMark } from './points.web.ts'
 
+/**
  * Move agent definition `name` to model family `family`, as the Agents panel does: an overlay for a built-in, saved by
  * whoever is writing. Resolves to the file it wrote.
  */
