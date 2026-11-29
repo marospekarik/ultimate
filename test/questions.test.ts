@@ -540,7 +540,8 @@ describe('a front', () => {
       'Only @ultimate, or the front that asked or started the asking branch',
     )
     const elsewhere = await f.branch(ultimate)
-    const foreign = (await f.ask(elsewhere, { text: 'Rename it?' })).message!
+    const foreign = (await f.ask(elsewhere, { text: 'Rename it?', questions: [decisions[2]] }))
+      .message!
     await expect(f.settle(front, { messageId: foreign.id, text: 'No' })).rejects.toThrow(
       'Only @ultimate, or the front that asked or started the asking branch',
     )
