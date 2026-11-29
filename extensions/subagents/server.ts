@@ -780,7 +780,9 @@ export default function subagents(
         `Unknown agent: ${args.agent}. Pass agent: one of ${definitions.map((agent) => agent.name).join(', ')}; or, for an agent made on the fly, label with family or model, tools and instructions`,
       )
     if (named && (args.tools || args.instructions))
-      throw new Error('tools and instructions make an agent on the fly: leave out agent')
+      throw new Error(
+        `${args.agent} brings its own instructions and tools: keep agent: '${args.agent}', leave out instructions and tools, and put the brief in task`,
+      )
     const families = await readFamilies(host.userHome, host.projectRoot)
     if (args.family !== undefined && !Object.hasOwn(families.families, args.family))
       throw new Error(
@@ -1186,11 +1188,6 @@ export default function subagents(
             )
           }
           if (args.action === 'start' || args.action === 'message') {
-            const text = args.action === 'start' ? args.task : args.text
-            if (!text?.trim())
-              throw new Error(
-                `${args.action} requires ${args.action === 'start' ? 'task' : 'text'}`,
-              )
             const parent = await api.agent(context)
             const existingAction = index.actions[api.callId]
             const definitions =
@@ -1198,6 +1195,11 @@ export default function subagents(
                 ? (await agentDefinitions(host)).definitions
                 : undefined
             const definition = definitions && (await spawnDefinition(args, definitions))
+            const text = args.action === 'start' ? args.task : args.text
+            if (!text?.trim())
+              throw new Error(
+                `${args.action} requires ${args.action === 'start' ? 'task' : 'text'}`,
+              )
             const parentTools = [...parent.tools, ...parent.deferred]
             if (definition?.tools?.some((name) => !parentTools.some((tool) => tool.name === name)))
               throw new Error('Definition tools must be a subset of parent tools')

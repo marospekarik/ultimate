@@ -364,6 +364,26 @@ export async function loadExtensions(
   const resources = new Map<string, unknown>()
   const userOnlyMessage = (name: string, action: string) =>
     `${name}/${action} is a user-only action: do not retry it; ask the user to run it (send a card)`
+  function actionError(name: string, action: string) {
+    const record = records.get(name)
+    if (!record) return `Unknown extension: ${name} (cannot call ${name}/${action})`
+    if (!record.enabled) {
+      const missing = record.offForMissing?.length
+        ? ` (requires ${record.offForMissing.join(', ')})`
+        : ''
+      return `Extension ${name} is disabled${missing}: cannot call ${name}/${action}`
+    }
+    if (record.server?.error) {
+      const reason = record.server.error.slice(0, 300)
+      return `Extension ${name} failed to load: ${reason} (cannot call ${name}/${action})`
+    }
+    if (!record.facets.server)
+      return `Extension ${name} has no server facet (cannot call ${name}/${action})`
+    const available = Object.keys(actions.get(name) ?? {}).toSorted()
+    return available.length
+      ? `Unknown action ${name}/${action} (available: ${available.join(', ')})`
+      : `Unknown action ${name}/${action} (extension defines no actions)`
+  }
   async function invoke(
     name: string,
     action: string,
@@ -378,7 +398,7 @@ export async function loadExtensions(
       throw new Error(userOnlyMessage(name, action))
     const table = actions.get(name)
     const fn = table && Object.hasOwn(table, action) ? table[action] : undefined
-    if (!fn) throw new Error(`Unknown extension action: ${name}/${action}`)
+    if (!fn) throw new Error(actionError(name, action))
     if (
       conversationId !== undefined &&
       (!Number.isSafeInteger(conversationId) || conversationId < 1)
@@ -957,6 +977,7 @@ export async function loadExtensions(
       const table = actions.get(name)
       return table && Object.hasOwn(table, action) ? table[action] : undefined
     },
+    actionError,
     invoke,
     doc: findDoc,
     catalogue: () => apis.catalogue(),

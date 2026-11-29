@@ -279,6 +279,8 @@ type Shared = {
   failed: { lockfile: string | undefined; error: string } | undefined
   recover: ((name: string) => void) | undefined
   latest: UpdateState | undefined
+  latestSeq: number
+  refreshSeq: number
   updated: (UpdateResult & { ok: true }) | undefined
 }
 
@@ -291,6 +293,8 @@ const reloadSharedState = (host: ExtensionHost) =>
     failed: undefined,
     recover: undefined,
     latest: undefined,
+    latestSeq: 0,
+    refreshSeq: 0,
     updated: undefined,
   }))
 
@@ -329,9 +333,10 @@ async function refresh(host: ExtensionHost, fetchAndSummarizeUnderLock: boolean,
     ? await withLock(await cloneWideUpdateLock(root), async () => {
         const error = await fetchIfDue(git, root, Date.now(), force)
         await summarize(true)
-        return { error }
+        return { error, seq: ++shared.refreshSeq }
       })
     : undefined
+  const seq = checked ? checked.seq : ++shared.refreshSeq
   const error = checked ? checked.error : shared.latest?.error
   const clone = await cloneState(git, root)
   const repo = clone.remoteHead ? await githubRepo(root) : undefined
@@ -339,7 +344,7 @@ async function refresh(host: ExtensionHost, fetchAndSummarizeUnderLock: boolean,
   const { head, remoteHead, ...rest } = clone
   const summary = await summarize(false)
   const landingNow = rest.behind ? await landingRefusalOrClosedStorage(host) : undefined
-  shared.latest = {
+  const next: UpdateState = {
     root,
     head,
     ...rest,
@@ -354,7 +359,10 @@ async function refresh(host: ExtensionHost, fetchAndSummarizeUnderLock: boolean,
     restart: host.coreChanged() || (await installedSince(root, startedAt)),
     ...(shared.updated ? { updated: shared.updated } : {}),
   }
-  if (!shared.latest.refused) delete shared.latest.refused
+  if (!next.refused) delete next.refused
+  if (seq < shared.latestSeq) return
+  shared.latestSeq = seq
+  shared.latest = next
 }
 
 async function locallyRefreshedState(host: ExtensionHost) {

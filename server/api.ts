@@ -43,7 +43,7 @@ import { clampThinkingLevel, getSupportedThinkingLevels } from '@earendil-works/
 import { Metadata } from './metadata.ts'
 import { EVENT_LOG_LABEL, emit, uiChange } from './events.ts'
 import { ChangedEvent, UserInputEvent } from '../shared/events.ts'
-import { admit, deviceOf, sourceOf } from './request-security.ts'
+import { admit, deviceOf, sourceOf, writerDevice } from './request-security.ts'
 import type { Access } from './request-security.ts'
 import { conversationIndex } from './project.ts'
 import { shortTitle } from '../lib/title.ts'
@@ -216,9 +216,10 @@ async function runAction(
     ...(id === undefined ? {} : { conversation: id }),
   })
   if (!extensions.action(name, key)) {
-    const current = publish({ error: 'Unknown extension action', status: 404 })
+    const error = extensions.actionError(name, key)
+    const current = publish({ error, status: 404 })
     reply(response, 404, {
-      error: 'Unknown extension action',
+      error,
       rev,
       ...(current ? {} : { superseded: true }),
     })
@@ -237,7 +238,7 @@ async function runAction(
       controller.signal,
       id === undefined ? undefined : parseConversationId(id),
       'ui',
-      deviceOf(request.headers),
+      writerDevice(request.headers),
       sourceOf(request.headers),
     )
     const current = publish({ result: result ?? null })
@@ -275,7 +276,7 @@ export async function createApi(
   const connections = new Map<string, Connection>()
   const reads = createReads(async (spec, signal) => {
     if (!extensions.action(spec.extension, spec.action))
-      throw new HttpError(404, 'Unknown extension action')
+      throw new HttpError(404, extensions.actionError(spec.extension, spec.action))
     return await extensions.invoke(
       spec.extension,
       spec.action,
@@ -425,7 +426,8 @@ export async function createApi(
     connections.set(id, connection)
     pageConnected()
     const { send } = sse
-    send('stream', { id })
+    const { login } = deviceOf(request.headers)
+    send('stream', { id, ...(login ? { login } : {}) })
     send('system', system.current())
     send('conversations', summaries)
     send('ui', { value: ui!.value })
@@ -896,8 +898,17 @@ export async function createApi(
                     ...blocks,
                   ]
                 : expanded
+              const device = writerDevice(request.headers)
               const submission = await conversation.submit(
-                { type: 'input', content, whenBusy: data.whenBusy },
+                {
+                  type: 'input',
+                  content,
+                  whenBusy: data.whenBusy,
+                  // Pi upstream: @earendil-works/pi-durable@1.7.0 — patched to let a `pi.user` input entry carry data.
+                  ...(device.login
+                    ? { entry: { kind: 'pi.user', data: { login: device.login } } }
+                    : {}),
+                },
                 context,
               )
               const inputAlreadyCommitted = await submission.status(context)
@@ -915,7 +926,7 @@ export async function createApi(
                       ? { submission: submission.id }
                       : { entry: inputAlreadyCommitted.entry }),
                     length,
-                    ...deviceOf(request.headers),
+                    ...device,
                   }),
                 context,
               )
