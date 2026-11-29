@@ -200,11 +200,15 @@ export default function workspaceExtension(host: ExtensionHost) {
     hooks: [
       hook(ToolTask, {
         beforeTool: async (call, api, caller) => {
-          const reportsWithoutTouchingCheckout = call.name === 'message'
+          const reportsWithoutTouchingCheckout = call.name === 'message' || call.name === 'ask'
           if (reportsWithoutTouchingCheckout) return undefined
           const retriesFailedSetup = call.name === 'workspace'
           const reason = await service.unavailable(api.conversationId, caller, retriesFailedSetup)
-          return reason ? { block: `${reason}. \`message\` still works, to report it.` } : undefined
+          return reason
+            ? {
+                block: `${reason}. Report it in your final answer, or with \`message\` or \`ask\`.`,
+              }
+            : undefined
         },
       }),
       hook(GenerationTask, {
@@ -219,6 +223,7 @@ export default function workspaceExtension(host: ExtensionHost) {
     tools: [
       defineTool({
         name: 'workspace',
+        executionMode: 'sequential',
         description:
           'Inspect your workspace and source tips, or submit your clean, verified tip to the lander (submit requires divergence from the original request).',
         parameters: obj({

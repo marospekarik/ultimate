@@ -65,12 +65,9 @@ async function openCard() {
     server.host.faux!.appendResponses([route])
     const last = transcript.messages.at(-1)!
     return last.role === 'user' && last.content === 'ask'
-      ? fauxAssistantMessage(
-          [fauxToolCall('message', { to: 'user', text: 'The preview is ready.', questions })],
-          {
-            stopReason: 'toolUse',
-          },
-        )
+      ? fauxAssistantMessage([fauxToolCall('ask', { text: 'The preview is ready.', questions })], {
+          stopReason: 'toolUse',
+        })
       : fauxAssistantMessage('Noted.')
   }
   server.host.faux!.setResponses([route])
@@ -92,7 +89,10 @@ async function openCard() {
     env: { ...process.env, TMPDIR: undefined },
   })
   cleanup.push(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 900 },
+    serviceWorkers: 'block',
+  })
   await page.goto(`${server.url}/?conversation=${ultimate}`)
   const card = page.locator(`[data-questions-card="message:${asked.id}"]`)
   await card.locator('fieldset').nth(2).waitFor()

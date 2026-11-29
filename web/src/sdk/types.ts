@@ -22,6 +22,7 @@ export type SlotName =
   | 'header.right'
   | 'statusline.left'
   | 'statusline.right'
+  | 'composer.top'
   | 'composer.toolbar'
   | 'composer.status'
   | 'conversation.overlay'
@@ -348,6 +349,21 @@ export const EmptyTranscript = definePoint<
   JSX.Element
 >('ultimate.emptyTranscript')
 /**
+ * The entries of conversation `conversation` that carry a mark in its transcript (`lineage` provides the entries its
+ * forks were made at). The transcript places each mark after the row holding the newest shown entry up to it.
+ */
+export const TranscriptMarks = definePoint<ConversationId | undefined, readonly EntryId[]>(
+  'ultimate.transcriptMarks',
+)
+/**
+ * What a transcript shows at a mark of `TranscriptMarks`, as a component taking `{conversation, entry}`; each provider
+ * renders nothing for entries it did not mark.
+ */
+export const TranscriptMark = definePoint<
+  { conversation: ConversationId; entry: EntryId },
+  JSX.Element
+>('ultimate.transcriptMark')
+/**
  * The text another conversation can follow to read message `id` of `conversation` (`codemode` provides it); a stored
  * message offers to copy it. No copy action while nothing provides it.
  */
@@ -421,13 +437,16 @@ export type DictationSink = {
  * What a prompt box's dictation control gets (`dictation` provides it, a mic button): `name` names the box for the control's
  * agent label, `conversation` is the box's conversation or undefined for a draft-only box, `insert` puts words into that
  * same box at its cursor, and `level` drives the box's hairline with the live voice level, 0 to 1, until `undefined`
- * ends dictation. `sink` replaces transcription and insertion when supplied. No control while nothing provides it.
+ * ends dictation. `preview` shows words that are still being heard in the box, outside its draft, with `pending` while
+ * more are on their way, until `undefined` clears them. `sink` replaces transcription and insertion when supplied. No
+ * control while nothing provides it.
  */
 export const Dictation = definePoint<
   {
     name: string
     conversation: ConversationId | undefined
     insert: (text: string) => void
+    preview: (words: { text: string; pending: boolean } | undefined) => void
     level: (value: number | undefined) => void
     sink?: DictationSink
   },

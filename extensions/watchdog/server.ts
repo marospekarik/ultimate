@@ -432,7 +432,13 @@ export default function watchdog(host: ExtensionHost) {
       const messages = (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages
       const sender = runInputs.some((input) => {
         const match = /^board:(\d+)$/.exec(input.requestId ?? '')
-        return match && messages.some((message) => message.id === Number(match[1]) && message.reply)
+        return (
+          match &&
+          messages.some(
+            (message) =>
+              message.id === Number(match[1]) && message.reply && message.from !== 'user',
+          )
+        )
       })
       if (sender && !temporary) return
       const retries = await retriesBefore(tx, recipient, runInputs)

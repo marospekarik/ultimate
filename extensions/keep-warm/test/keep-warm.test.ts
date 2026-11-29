@@ -56,6 +56,7 @@ it('warms Claude Code, and the Anthropic API only under long cache retention', (
 })
 
 it('counts only answers that read or wrote an hour-long cache', () => {
+  vi.stubEnv('PI_CACHE_RETENTION', undefined)
   const answer = (change: Record<string, unknown>) =>
     ({
       role: 'assistant',

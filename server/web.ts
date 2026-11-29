@@ -391,12 +391,13 @@ export async function createWeb(options: {
       if (options.pages() > 0 || building) await buildUntilFreshSerially()
     },
     async handle(request: IncomingMessage, response: ServerResponse) {
+      if (!manifest && !building) stale = true
       if (!manifest || !servableWhileStale) await buildUntilFreshSerially()
-      else if (stale) {
-        const rebuilding = buildUntilFreshSerially()
-        if (rebuilding)
-          inProcess('a stale bundle is found stale again on the next request', rebuilding)
-      }
+      else if (stale)
+        inProcess(
+          'a stale bundle is found stale again on the next request',
+          Promise.resolve(buildUntilFreshSerially()),
+        )
       const bundleForEntireRequest = manifest
       if (!bundleForEntireRequest && options.held()) {
         response.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '5' })

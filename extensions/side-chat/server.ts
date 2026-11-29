@@ -32,7 +32,7 @@ import { arr, bool, lit, num, obj, opt, str, union } from '@earendil-works/pi-sc
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { defineEffect } from '../../lib/effect.ts'
-import { openaiSecretOrNonOAuthKey, openaiTranscribe } from '../../lib/openai.ts'
+import { transcribe as transcribeAudio, transcriber } from '../../lib/transcribe.ts'
 import { imagesOf, isInput } from '../../lib/entries.shared.ts'
 import { offsetEntryId, parseConversationId } from '../../lib/ids.shared.ts'
 import { openQuestion as isOpenQuestion } from '../../lib/message-state.shared.ts'
@@ -61,15 +61,17 @@ import { Family } from '../models/api.ts'
 import { Messages, MessagesApi } from '../messages/api.ts'
 import type { Message as BoardMessage } from '../messages/api.ts'
 import { Branch } from '../lineage/api.ts'
-import { Standing } from '../subagents/api.ts'
+import { Standing, SubagentsApi } from '../subagents/api.ts'
 import { PageAgentPages } from '../page-agent/api.ts'
 import { VideoApi } from '../video/api.ts'
+import { LanderReportEntry } from '../workspaces/api.ts'
 import type { ResponseReceipt } from '../conversations/summary.ts'
 import {
   LegacySummaryEntry,
   LegacyVoiceForkDoc,
   LegacyVoiceSummaryEntry,
   QUIET_MINUTES,
+  SideChatCaughtUpEntry,
   SideChatHandoffEntry,
   SideChatSummaryEntry,
   SideChatTurnEntry,
@@ -88,6 +90,8 @@ import {
   SideChatSessionDoc,
 } from './refs.ts'
 import type {
+  SideChatCatchUpKind,
+  SideChatCaughtUp,
   SideChatFork,
   SideChatHandoff,
   SideChatRoute,
@@ -102,7 +106,6 @@ import { checkpointEvery } from '../../shared/checkpoint.ts'
 const DEFAULT_MODEL = { provider: 'claude-code', modelId: 'claude-opus-5-5' }
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024
 const PLACEHOLDER = '(no transcript yet)'
-const TRANSCRIBE_TIMEOUT_MS = 65_000
 const MAX_WORDS = 6_000
 const UNHEARD = '(still being transcribed)'
 const IDLE_MS = QUIET_MINUTES * 60_000
@@ -233,19 +236,12 @@ const transcribeEffect = (host: ExtensionHost) =>
   defineEffect<{ session: ConversationId; audio: string }, string>(
     'side-chat.transcribe',
     async ({ session, audio }, { signal }) => {
-      const key = await openaiSecretOrNonOAuthKey(host, signal)
-      if (!key) throw new Error('Transcription needs an OpenAI API key in ⌘K → Secrets')
       const { data, mimeType } = await readRecording(host, session, audio)
-      const answer = await openaiTranscribe(
-        key,
+      const heard = await transcribeAudio(
+        host,
         new Blob([Buffer.from(data, 'base64')], { type: mimeType }),
-        AbortSignal.any([signal, AbortSignal.timeout(TRANSCRIBE_TIMEOUT_MS)]),
+        signal,
       )
-      if (answer.text === undefined)
-        throw new Error(
-          `Transcription failed (HTTP ${answer.status})${answer.detail ? `: ${answer.detail}` : ''}`,
-        )
-      const heard = answer.text.trim()
       if (!heard) await dropSilentTurn(host, session, audio)
       return heard
     },
@@ -257,7 +253,11 @@ const transcribeEffect = (host: ExtensionHost) =>
   )
 
 async function dropSilentTurn(host: ExtensionHost, session: ConversationId, empty: string) {
-  const fork = await host.harness().snapshot(Fork, session, context)
+  const fork = await host.harness().commit(async (tx) => {
+    const heardNothing = await tx.doc(Fork, session)
+    heardNothing.transcripts = { ...heardNothing.transcripts, [empty]: '' }
+    return { ...heardNothing }
+  }, context)
   const silent = Object.entries(fork?.pending ?? {}).filter(([, audio]) => audio === empty)
   for (const [key] of silent) {
     const turn = await host
@@ -346,6 +346,11 @@ async function sourceNameOf(host: ExtensionHost, tx: Tx, source: ConversationId)
   return title ? `#${source} ${title}` : `#${source}`
 }
 
+async function forkableSource(tx: Tx, source: ConversationId) {
+  if (Object.values(await tx.doc(Standing, ROOT_CONVERSATION_ID)).includes(source)) return true
+  return (await tx.doc(Branch, source)).branch !== undefined
+}
+
 async function currentFork(host: ExtensionHost, source: ConversationId | undefined) {
   if (source === undefined) return undefined
   const state = await host.harness().snapshot(Session, ROOT_CONVERSATION_ID, context)
@@ -367,6 +372,8 @@ async function openSession(
     if (!fork?.ended) return current
     if (expected !== undefined) throw new Error('This side chat ended; send again')
   }
+  if (!(await host.harness().commit((tx) => forkableSource(tx, source), context)))
+    throw new Error(`#${source} is neither a standing agent nor a branch`)
   const answer = await lastSettledInputAnswer(host, source, context)
   const configured = await sideChatModelSource(host)
   const id = await host.harness().commit(async (tx) => {
@@ -404,7 +411,6 @@ async function forkSession(
     of: source,
     at,
     seen: at,
-    caughtUp: startedAt,
     opened: { model: modelName(model), source: modelSource },
     ...(previous?.summary ? { previous: { id: previous.id, summary: previous.summary } } : {}),
     ...(question ? { question: question.id } : {}),
@@ -603,6 +609,14 @@ const PASSIVE_SIGNALS = new Set([
   LegacySummaryEntry.kind,
 ])
 
+function catchUpKind(entry: EntryRecord): SideChatCatchUpKind {
+  if (LanderReportEntry.is(entry))
+    return entry.data.outcome.outcome === 'landed' ? 'landing' : 'message'
+  if (entry.kind === 'board.answered') return 'answer'
+  if (PASSIVE_SIGNALS.has(entry.kind)) return 'summary'
+  return entry.model?.[0]?.role === 'assistant' ? 'reply' : 'message'
+}
+
 function signalLine(entry: EntryRecord, sourceName: string) {
   const message = entry.model?.[0]
   if (!message || message.role === 'toolResult') return undefined
@@ -621,6 +635,7 @@ function signalLine(entry: EntryRecord, sourceName: string) {
 
 async function sinceFork(tx: Tx, source: ConversationId, sourceName: string, after: EntryId) {
   const lines: string[] = []
+  const counts: SideChatCaughtUp['counts'] = {}
   let cursor: Cursor | undefined
   do {
     const page = await tx.scanEntries(
@@ -630,16 +645,20 @@ async function sinceFork(tx: Tx, source: ConversationId, sourceName: string, aft
     )
     for (const entry of page.items) {
       const line = signalLine(entry, sourceName)
-      if (line) lines.push(line)
+      if (!line) continue
+      lines.push(line)
+      const kind = catchUpKind(entry)
+      counts[kind] = (counts[kind] ?? 0) + 1
       if (lines.length === CATCH_UP_LINES)
         return {
           lines: lines.toReversed(),
+          counts,
           more: entry !== page.items.at(-1) || page.next !== undefined,
         }
     }
     cursor = page.next
   } while (cursor)
-  return { lines: lines.toReversed(), more: false }
+  return { lines: lines.toReversed(), counts, more: false }
 }
 
 function spoken(turn: SideChatTurn, fork: SideChatFork) {
@@ -682,6 +701,7 @@ export const actions = {
     const of = await sourceOf(host, args)
     const forkable =
       of !== undefined &&
+      (await host.harness().commit((tx) => forkableSource(tx, of), context)) &&
       (await lastSettledInputAnswer(host, of, context).then(
         () => true,
         (error: unknown) => {
@@ -721,7 +741,8 @@ export const actions = {
         : 'Log in to its provider, or pick another model in the prompt box below.',
       default: 'Log in to its provider, or pick another model in the prompt box below.',
     }[source]
-    const transcribes = !!(await openaiSecretOrNonOAuthKey(host))
+    const using = await transcriber(host)
+    const transcribes = using !== undefined
     return {
       forkable,
       model: name,
@@ -739,10 +760,10 @@ export const actions = {
                 : `${label}: reads the transcript`,
             }
           : { ready: false, detail: problem, fix },
-        transcription: transcribes
+        transcription: using
           ? {
               ready: true,
-              detail: 'OpenAI transcription: your words show as text and reach any model',
+              detail: `${using === 'local' ? 'Local' : 'OpenAI'} transcription: your words show as text and reach any model`,
             }
           : {
               ready: false,
@@ -821,8 +842,10 @@ export const actions = {
     conversation: await openSession(host, await sourceOf(host, args)),
   })),
   end: implementAction(EndAction, async (args, { host }) => {
+    const shown = conversationArg(unwrap<{ fork: unknown }>(args).fork, 'fork')
+    if (shown === undefined) throw new Error('Expected the fork to end')
     const id = await currentFork(host, await sourceOf(host, args))
-    if (id === undefined) throw new Error('No side chat is open')
+    if (shown !== id) return { conversation: shown }
     await endSession(host, id, { reason: 'fresh' })
     return { conversation: id }
   }),
@@ -955,7 +978,7 @@ export const actions = {
         if (fork.transcripts?.[data.audio] === '') return 'dropped' as const
         fork.pending = { ...fork.pending, [key]: data.audio }
       }
-      await conversation.submit(tx, {
+      await conversation.admit(tx, {
         type: 'input',
         requestId: `side-chat:turn:${key}`,
         whenBusy: data.delivery ?? 'steer',
@@ -1020,7 +1043,12 @@ function summaryPrompt(sourceName: string, question: number | undefined) {
 function transcriptLine(entry: EntryRecord) {
   if (SideChatTurnEntry.is(entry)) return undefined
   const message = entry.model?.[0]
-  if (!message || message.role === 'toolResult' || entry.kind === 'conversations.identity')
+  if (
+    !message ||
+    message.role === 'toolResult' ||
+    entry.kind === 'conversations.identity' ||
+    SideChatCaughtUpEntry.is(entry)
+  )
     return undefined
   if (message.role === 'user')
     return typeof message.content === 'string'
@@ -1118,7 +1146,7 @@ type SummaryReason = NonNullable<SideChatSummary['reason']>
 
 const reasonText = {
   quiet: `ended after ${QUIET_MINUTES} quiet minutes`,
-  fresh: 'ended when the user started fresh',
+  fresh: 'ended when the user closed it',
   answered: 'ended when the user sent their answer',
 } satisfies Record<SummaryReason, string>
 
@@ -1371,11 +1399,12 @@ export default function sideChatExtension(host: ExtensionHost) {
           } else {
             const latest = (await tx.scanEntries({ conversationId: fork.of }, 1)).items[0]?.id
             if (latest !== undefined && latest > seen) {
-              const { lines, more } = await sinceFork(tx, fork.of, sourceName, seen)
+              const { lines, counts, more } = await sinceFork(tx, fork.of, sourceName, seen)
               fork.seen = latest
               if (lines.length)
                 entries.push({
-                  kind: 'conversations.identity',
+                  kind: SideChatCaughtUpEntry.kind,
+                  data: { counts, more } satisfies SideChatCaughtUp,
                   model: [
                     {
                       role: 'user' as const,
@@ -1386,7 +1415,6 @@ export default function sideChatExtension(host: ExtensionHost) {
                 })
             }
           }
-          fork.caughtUp = Date.now()
           return entries.length ? { entries } : undefined
         },
         beforeRequest: async (request, api, ctx) => {
@@ -1433,13 +1461,16 @@ export default function sideChatExtension(host: ExtensionHost) {
         name: 'side_chat_handoff',
         deferred: true,
         description:
-          "Hand the agreed outcome of this side chat to the conversation it forked from as a message it acts on, or with `to` to the branch on the user's screen (its coordinator), which a busy coordinator reads after its current tool round. Write it the way you would brief yourself.",
+          "Hand the agreed outcome of this side chat to the conversation it forked from as a message it acts on, with `to` as a number to the branch on the user's screen (its coordinator), which a busy coordinator reads after its current tool round, or with `to` as `@name` to that standing agent. Write it the way you would brief yourself.",
         parameters: obj({
           to: opt(
-            num({
-              description:
-                "A branch conversation on the user's screen; omit for the source conversation",
-            }),
+            union(
+              [
+                num({ description: "A branch conversation on the user's screen" }),
+                str({ pattern: '^@[a-zA-Z0-9_-]+$', description: 'A standing agent, as `@name`' }),
+              ],
+              { description: 'Omit for the source conversation' },
+            ),
           ),
           end: opt(bool({ description: 'End this side chat after your closing reply.' })),
           title: str({ minLength: 1 }),
@@ -1454,8 +1485,11 @@ export default function sideChatExtension(host: ExtensionHost) {
           const fork = await api.snapshot(Fork, api.conversationId, ctx)
           if (fork?.of === undefined) throw new Error('side_chat_handoff works only in a side chat')
           const { to, end, ...brief } = args
-          const branch = to === undefined ? undefined : (to as ConversationId)
-          const target = branch ?? fork.of
+          const branch = typeof to === 'number' ? (to as ConversationId) : undefined
+          const target =
+            typeof to === 'string'
+              ? await host.need(SubagentsApi).standing(to.slice(1), ctx)
+              : (branch ?? fork.of)
           const sourceName = await host
             .harness()
             .commit((tx) => sourceNameOf(host, tx, fork.of!), ctx)
@@ -1507,7 +1541,7 @@ export default function sideChatExtension(host: ExtensionHost) {
             const latest = (await tx.scanEntries({ conversationId: api.conversationId }, 1))
               .items[0]?.id
             const text = [...lines, ...(words.length ? quoted(words, earlier) : [])].join('\n')
-            await receiver.submit(tx, {
+            await receiver.admit(tx, {
               type: 'input',
               requestId,
               whenBusy: branch === undefined ? 'followUp' : 'steer',
@@ -1521,7 +1555,10 @@ export default function sideChatExtension(host: ExtensionHost) {
           host.harness().resume()
           return {
             output: [
-              { type: 'text', text: `Sent to ${to === undefined ? sourceName : `#${to}`}.` },
+              {
+                type: 'text',
+                text: `Sent to ${to === undefined ? sourceName : typeof to === 'string' ? to : `#${to}`}.`,
+              },
             ],
           }
         },

@@ -20,7 +20,7 @@ import { ConversationsApi } from '../conversations/api.ts'
 import { Messages, MessagesApi } from '../messages/api.ts'
 import { onCommit } from '../../lib/commits.ts'
 import { UiState } from '../../shared/ui-state.ts'
-import { PauseApi } from '../pause/api.ts'
+import { hold, release } from '../../lib/harness-hold.ts'
 import { Standing, Started as StandingStarted } from '../subagents/api.ts'
 import { Fired, Hold } from '../automations/api.ts'
 import { Branched } from '../lineage/api.ts'
@@ -221,15 +221,14 @@ async function restartChapter(
     throw new Error(
       await host.restart(async () => {
         await requireNoWorkParkedBySwitch(host)
-        // Pi upstream: @earendil-works/pi-durable@1.6.0 — patched Harness.hold() keeps the scheduler from starting tasks.
         held = host.harness()
-        held.hold()
+        hold(host, 'chapter switch')
         await writePendingChapter()
       }),
     )
   } finally {
     await rm(join(host.home, PENDING_CHAPTER), { force: true })
-    if (held && held === host.harness() && !host.want(PauseApi)?.paused()) held.release()
+    if (held && held === host.harness()) release(host, 'chapter switch')
   }
 }
 
@@ -332,7 +331,7 @@ async function askToPrepare(host: ExtensionHost, armed: boolean) {
     doc.dream.asked = at
     delete doc.dream.dismissed
     const branch = doc.dream.branch
-    await ultimate.submit(tx, {
+    await ultimate.admit(tx, {
       type: 'input',
       requestId: `dream.ready:${at}`,
       content: armed
@@ -473,7 +472,7 @@ export const actions = {
         ...(agent ? { agent: true as const } : {}),
         ...(sleep ? { sleep: true as const } : {}),
       }
-      await ultimate.submit(tx, {
+      await ultimate.admit(tx, {
         type: 'input',
         requestId: `dream.requested:${Date.now()}`,
         content: startText(ask, agent, sleep),
@@ -538,7 +537,7 @@ export const actions = {
         throw new Error(`Falling asleep is under way (${doc.sleep.phase})`)
       doc.prepared = prepare(args, Date.now())
       resetPreparationSleep(doc)
-      await ultimate.submit(tx, {
+      await ultimate.admit(tx, {
         type: 'write',
         requestId: `dream.prepared:${doc.prepared.at}`,
         entry: {

@@ -80,6 +80,7 @@ import {
 } from './refs.ts'
 import { safeToRerun } from '../../lib/replay.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
+import { configPathRefusal, isConfigPath } from './config-paths.ts'
 
 export const docs = [Subagents, Standing, Profile, Runs]
 
@@ -1039,7 +1040,7 @@ export default function subagents(
             }
           }, context)
         },
-        // Pi upstream: @earendil-works/pi-durable@1.6.0 — patched transactional beforeInput hook.
+        // Pi upstream: @earendil-works/pi-durable@1.7.0 — patched transactional beforeInput hook.
         prepareInput: async () => {
           await agentDefinitions(host)
         },
@@ -1049,7 +1050,30 @@ export default function subagents(
         },
       }),
       hook(ToolTask, {
-        beforeTool: (call) => {
+        beforeTool: async (call, api, context) => {
+          if (call.name === 'edit' || call.name === 'write') {
+            const path = typeof call.arguments.path === 'string' ? call.arguments.path : ''
+            const ultimate = (await api.snapshot(Standing, ROOT_CONVERSATION_ID, context))?.ultimate
+            if (ultimate !== api.conversationId) return undefined
+            const cwd = (await api.snapshot(AgentDoc, api.conversationId, context))?.cwd
+            const roots = { project: host.projectRoot, userHome: host.userHome }
+            return isConfigPath(path, { ...roots, cwd: cwd ?? host.projectRoot })
+              ? undefined
+              : { block: configPathRefusal(path, roots) }
+          }
+          if (call.name === 'workspace' && call.arguments.action === 'submit') {
+            const running: ConversationId[] = []
+            for (const agent of Object.values(
+              (await api.snapshot(Subagents, api.conversationId, context))?.agents ?? {},
+            ))
+              if ((await api.snapshot(LiveDoc, agent.conversationId, context))?.run !== undefined)
+                running.push(agent.conversationId)
+            return running.length
+              ? {
+                  block: `Subagents #${running.join(', #')} still run. Wait for them or stop them before submitting.`,
+                }
+              : undefined
+          }
           if (call.name !== 'subagent' || !call.parent) return undefined
           const { action, background } = call.arguments
           if (action === 'wait' || background === false)
@@ -1083,7 +1107,7 @@ export default function subagents(
       defineTool({
         name: 'subagent',
         description:
-          'Delegate to a named agent. images on start or message forwards images to the child, which must run on a model that reads images. start returns its answer (foreground) or id (background). Foreground start/message and wait yield on queued steering with details.yielded:true; work continues independently. Stop children explicitly; stopping the parent does not stop them; stop lists files left uncommitted in the child worktree. message steers a busy child (steer false queues a follow-up instead); wait returns the latest answer; stop stops current work; list shows your children; land verifies and fast-forwards a finished worktree child; discard removes its worktree but keeps its branch. start accepts isolate none or worktree, and fork true to inherit parent history before this call (more context cost; prompt caching usually covers the shared prefix). Background answers join the current run after its tool round, or wake you when idle.',
+          'Delegate to an agent. images on start or message forwards images to the child, which must run on a model that reads images. start returns its answer (foreground) or id (background; its answer joins your run after the tool round, or wakes you). message steers a busy child (steer: false queues it); wait returns the latest answer; stop stops current work and lists files left uncommitted (children outlive their parent until stopped); list shows your children; land fast-forwards a finished worktree child; discard removes its worktree, keeping the branch. fork: true starts it with your history.',
         ...safeToRerun(
           'Call-id receipts deduplicate starts/messages; memoized targets and guards protect stop/workspace replays.',
         ),
@@ -1185,7 +1209,7 @@ export default function subagents(
               (await workspaces.git(parent.cwd ?? host.projectRoot, 'status', '--porcelain'))
                 ? '\nWarning: parent has uncommitted changes; they are not in the worktree.'
                 : ''
-            // Pi upstream: @earendil-works/pi-durable@1.6.0 src/harness/tool.ts — internal ToolTaskInput.assistant locates the calling assistant; a nested call (codemode) has it on its model-issued ancestor. Drop when ToolExecutionApi exposes the calling assistant entry ID.
+            // Pi upstream: @earendil-works/pi-durable@1.7.0 src/harness/tool.ts — internal ToolTaskInput.assistant locates the calling assistant; a nested call (codemode) has it on its model-issued ancestor. Drop when ToolExecutionApi exposes the calling assistant entry ID.
             let input = (await api.getTask(api.taskId, context))?.input as ToolTaskInput | undefined
             while (input?.kind === 'nested')
               input = (await api.getTask(input.parent, context))?.input as ToolTaskInput | undefined

@@ -230,7 +230,7 @@ export const actions: Record<string, ExtensionAction> = {
           (await answeredSuccessfullySince(tx, conversation.id, sent.entry))
         )
           return
-        await conversation.submit(tx, { type: 'continue' })
+        await conversation.admit(tx, { type: 'continue' })
       }, context)
       return { id: existing }
     }
@@ -255,7 +255,7 @@ export const actions: Record<string, ExtensionAction> = {
       {
         type: 'input',
         content: [
-          'Onboarding started.',
+          'Onboarding started. Follow the how-ultimate-works skill: its walkthrough, then the project setup.',
           await modelLine(host, conversation),
           `Project: ${facts.project.name}`,
           `Path: ${facts.project.path}`,
