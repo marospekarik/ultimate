@@ -3,22 +3,12 @@ import { cn } from 'cn'
 import { createMemo, Show, useContext } from 'solid-js'
 import { Toggle } from '@/components/ui/toggle.solid.tsx'
 import { Kbd } from '@/components/ui/kbd.solid.tsx'
-import {
-  column,
-  ComposerRedirect,
-  ROOT,
-  useConversationId,
-  useDocOf,
-  useUiState,
-  writerNow,
-  writingAs,
-} from '@/sdk/solid'
+import { ComposerRedirect, useConversationId, useUiState, writerNow, writingAs } from '@/sdk/solid'
 import type { ComposerTarget, SolidComposerProps } from '@/sdk/solid'
-import { StandingDoc } from '../subagents/refs.ts'
 import { dock, sendTyped, setSideChatSource, sideChatSink } from './dock.solid.tsx'
 import { openSideChat, SheetComposer } from './panel.solid.tsx'
-import { SOURCE_KEY, useForkable } from './side.solid.tsx'
-import { sourceName, togglesSideMode } from './side.web.ts'
+import { SOURCE_KEY, useForkable, useSourceName } from './side.solid.tsx'
+import { togglesSideMode } from './side.web.ts'
 
 export const ease = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 
@@ -26,17 +16,52 @@ export function SideComposer(props: SolidComposerProps) {
   return <SheetComposer {...props} core={<ComposerFrame {...props} />} />
 }
 
-function ComposerFrame(props: SolidComposerProps) {
+function useSideMode(docked: () => boolean | undefined) {
   const id = useConversationId()
-  const ultimate = useDocOf(() => ROOT, StandingDoc)
-  const [, setSource] = useUiState<number | null>(SOURCE_KEY, null)
-  const mainId = () => ultimate()?.ultimate
-  const name = () => sourceName(mainId() ?? 0, ultimate(), undefined)
-  const forkable = useForkable(mainId)
-  const active = createMemo(
-    () => id() !== undefined && id() === mainId() && !props.dock && forkable() === true,
+  const [source, setSource] = useUiState<number | null>(SOURCE_KEY, null)
+  const name = useSourceName(id)
+  const forkable = useForkable(id)
+  const active = createMemo(() => id() !== undefined && !docked() && forkable() === true)
+  const on = () => active() && dock.sideMode() === id() && source() === id()
+  const toggle = () => {
+    const next = !on()
+    if (next) {
+      setSource(id()!)
+      setSideChatSource(id())
+    }
+    dock.setSideMode(next ? id()! : false)
+  }
+  return { active, on, name, toggle }
+}
+
+export function SideModeControls() {
+  const { active, on, name, toggle } = useSideMode(() => false)
+  return (
+    <Show when={active()}>
+      <div class="ml-auto flex min-w-41 items-center gap-2">
+        <span
+          class="min-w-0 truncate text-muted-foreground/70 pointer-coarse:hidden"
+          data-ui="side-chat-hint"
+        >
+          <Show
+            when={on()}
+            fallback={
+              <>
+                <Kbd>Tab</Kbd> side chat
+              </>
+            }
+          >
+            <span class="text-brand">↵</span> forks {name()} · <Kbd>Tab</Kbd> back to normal
+          </Show>
+        </span>
+        <ModeSwitch name={name() ?? ''} on={on()} onToggle={toggle} />
+      </div>
+    </Show>
   )
-  const on = () => dock.sideMode() && active()
+}
+
+function ComposerFrame(props: SolidComposerProps) {
+  const { active, on, name, toggle } = useSideMode(() => props.dock)
   const outer = useContext(ComposerRedirect)
   const target = createMemo((): ComposerTarget | undefined =>
     on()
@@ -56,18 +81,10 @@ function ComposerFrame(props: SolidComposerProps) {
         }
       : outer(),
   )
-  const toggle = () => {
-    const next = !on()
-    if (next) {
-      setSource(null)
-      setSideChatSource(mainId())
-    }
-    dock.setSideMode(next)
-  }
   const onKeyDown = (event: KeyboardEvent) => {
     if (!active() || !(event.target instanceof HTMLTextAreaElement)) return
     const popup = event.target.getAttribute('aria-expanded') === 'true'
-    if (!togglesSideMode(event, { conversation: id(), ultimate: mainId(), popup })) return
+    if (!togglesSideMode(event, popup)) return
     event.preventDefault()
     toggle()
   }
@@ -77,35 +94,12 @@ function ComposerFrame(props: SolidComposerProps) {
       data-side-mode={active() ? (on() ? 'side' : 'normal') : undefined}
       ref={(element) => element.addEventListener('keydown', onKeyDown, { capture: true })}
     >
-      <Show when={active()}>
-        <div class={cn(column(), 'flex items-center justify-between gap-2 pb-1.5')}>
-          <span
-            class="min-w-0 truncate font-mono text-[11px] text-muted-foreground/70 pointer-coarse:hidden"
-            data-ui="side-chat-hint"
-          >
-            <Show
-              when={on()}
-              fallback={
-                <>
-                  <Kbd>Tab</Kbd> side chat
-                </>
-              }
-            >
-              <span class="text-brand">↵</span> forks {name()} · <Kbd>Tab</Kbd> back to normal
-            </Show>
-          </span>
-          <ModeSwitch name={name()} on={on()} onToggle={toggle} />
-        </div>
-      </Show>
       <div
         class={cn(
-          'relative transition-[padding] duration-300 motion-reduce:transition-none',
-          on() ? 'sm:pl-6' : 'pl-0',
-          '[&_form]:transition-[border-color] [&_form]:duration-300',
+          'relative [&_form]:transition-[border-color,margin-left,width] [&_form]:duration-300 [&_form]:ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:[&_form]:transition-none',
           on() &&
-            '[&_form]:border-dashed [&_form]:border-brand/60 [&_form]:focus-within:border-brand/80',
+            'sm:[&_form]:ml-6 sm:[&_form]:w-[calc(100%-1.5rem)] [&_form]:border-dashed [&_form]:border-brand/60 [&_form]:focus-within:border-brand/80',
         )}
-        style={{ 'transition-timing-function': ease }}
       >
         <ComposerRedirect value={target}>{props.core}</ComposerRedirect>
       </div>
@@ -118,7 +112,7 @@ function ModeSwitch(props: { name: string; on: boolean; onToggle: () => void }) 
     <Toggle
       aria-label={`Composer sends to ${props.on ? 'a new side chat' : props.name} · Tab switches`}
       pressed={props.on}
-      class="group/side-mode relative h-5 gap-0 rounded-full bg-muted/60 p-0.5 font-mono text-[10.5px] font-normal data-pressed:bg-muted/60 data-pressed:text-inherit"
+      class="group/side-mode relative h-5 shrink-0 gap-0 rounded-full bg-muted/60 p-0.5 font-mono text-[10.5px] font-normal data-pressed:bg-muted/60 data-pressed:text-inherit"
       data-ui="side-chat-switch"
       onPressedChange={() => props.onToggle()}
       size={null}

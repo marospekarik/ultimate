@@ -33,6 +33,7 @@ import { setup } from '../../lib/worktree-setup.ts'
 import { addCheckout, treePath } from './tree.ts'
 import type { Landed, LanderEntry, LanderOutcome, QueueEntry, WorkspaceIndex } from './types.ts'
 import { LanderLog } from './entries.shared.ts'
+import { restartBadge, restartLine } from './restart.shared.ts'
 import { LanderReportEntry } from './refs.ts'
 
 const recentSubmitCardOutcomeLimit = 50
@@ -108,7 +109,7 @@ const starterLine = (
     `#${branch}${outcome.subject?.title ? ` ${outcome.subject.title}` : ''} ${outcome.commits?.length ? `landed as ${sha.slice(0, 7)} on ${outcome.target}` : `had nothing new to land on ${outcome.target}`}`,
     ...(outcome.pushed ? [`pushed`] : []),
     ...(outcome.reason ? [outcome.reason] : []),
-    ...(outcome.needsRestart ? ['needs restart'] : []),
+    ...(outcome.needsRestart ? [restartBadge(outcome)] : []),
     ...(outcome.flaky?.length ? [`flaky: ${outcome.flaky.join(', ')}`] : []),
   ]
     .join(' · ')
@@ -127,6 +128,7 @@ type Host = Pick<
   | 'notice'
   | 'emit'
   | 'resource'
+  | 'extensions'
 >
 type Seconds = number
 type Check = { command: string; timeout?: Seconds; stall?: Seconds }
@@ -644,14 +646,21 @@ export function createLander(
           const pushed = await push(settings, sha)
           if (pushed.retry) return pushed.retry
           const needsRestart = await clonedCoreChanged(landed)
+          const restartsItself =
+            needsRestart &&
+            !process.env.ULTIMATE_INSTANCE_OWNER &&
+            host.extensions().some((extension) => extension.name === 'update' && extension.enabled)
           return commitLandingOutcome(
-            [summary(landed, sha), pushed.text, ...(needsRestart ? ['Needs restart.'] : [])].join(
-              '\n',
-            ),
+            [
+              summary(landed, sha),
+              pushed.text,
+              ...(needsRestart ? [restartLine(restartsItself)] : []),
+            ].join('\n'),
             {
               ...landedOutcome(landed),
               ...(pushed.remote ? { pushed: pushed.remote } : {}),
               ...(needsRestart ? { needsRestart } : {}),
+              ...(restartsItself ? { restartsItself } : {}),
             },
             sha,
           )
@@ -1275,7 +1284,7 @@ export function createLander(
                 id,
               )
             else if (to)
-              await to.submit(tx, {
+              await to.admit(tx, {
                 type: 'write',
                 requestId: `lander:${id}`,
                 entry: { ...entry, model: [{ role: 'user', content, timestamp: Date.now() }] },

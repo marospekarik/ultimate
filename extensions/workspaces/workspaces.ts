@@ -230,7 +230,7 @@ export function workspaces(host: Host) {
     submitLanding: async (tx, to, input, id, result) => {
       const messages = host.want(Branches)
       if (messages) await messages.submitLanding(tx, to, input, id, result)
-      else await to.submit(tx, input)
+      else await to.admit(tx, input)
     },
     release: (id, context) => release([id], context),
   })
@@ -256,7 +256,7 @@ export function workspaces(host: Host) {
       if ((await tx.doc(LiveDoc, id)).run || (await tx.doc(InboxDoc, id)).items.length) return false
       if (await host.want(Branches)?.working(tx, id)) {
         if (open.escalated || !to) return false
-        await to.submit(tx, {
+        await to.admit(tx, {
           type: 'input',
           requestId: `landed-open:${open.submission}`,
           whenBusy: 'followUp',
@@ -472,10 +472,10 @@ export function workspaces(host: Host) {
             const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[
               String(task.input.id)
             ]
-            await owner?.submit(tx, {
+            await owner?.admit(tx, {
               type: 'input',
               requestId: `workspaces.setup-failed:${task.id}`,
-              content: `Workspace setup failed:\n${reason}\nEvery tool but \`message\` and \`workspace\` is blocked and does not retry it. Report the cause to whoever started you; once it is fixed, \`workspace status\` retries the setup.`,
+              content: `Workspace setup failed:\n${reason}\nEvery tool but \`message\`, \`ask\` and \`workspace\` is blocked and does not retry it. Report the cause to whoever started you; once it is fixed, \`workspace status\` retries the setup.`,
               entry: { kind: SetupFailedEntry.kind, data: { error: reason } },
               whenBusy: 'followUp',
             })

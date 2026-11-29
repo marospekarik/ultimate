@@ -12,6 +12,7 @@ import { AgentDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type {
   Conversation,
   ConversationId,
+  EntryId,
   InputSubmissionDraft,
   JsonObject,
   SubmissionId,
@@ -119,9 +120,15 @@ async function fixture() {
     createChild: (tx, options) => createChild(host, tx, options),
   } satisfies Partial<SubagentsService>)
   provided.set('messages', {
+    answerText: async (tx: Tx, _id: ConversationId, entry: EntryId) => {
+      const answer = (await tx.entry(entry))?.model?.[0]
+      return answer?.role === 'assistant'
+        ? answer.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('')
+        : ''
+    },
     owed: async () => ({}),
     dropped: async () => {},
-    submitFire: (tx: Tx, to: Conversation, input: InputSubmissionDraft) => to.submit(tx, input),
+    submitFire: (tx: Tx, to: Conversation, input: InputSubmissionDraft) => to.admit(tx, input),
   })
   provided.set('workspaces', { doc: Workspaces })
   const extension = automations(host as unknown as Parameters<typeof automations>[0])
@@ -256,6 +263,32 @@ it('fires a subscriber-only schedule without creating a run conversation', async
       'automation',
     )
   }
+})
+
+it('wakes a promptless schedule fire without a dangling colon, naming the schedule', async () => {
+  // The wake used to read `Automation A1 "Watch" fired: ` with an empty body.
+  const f = await fixture()
+  const target = await f.opened.harness.commit(async (tx) => {
+    const child = await tx.createConversation({ ownership: { kind: 'ownerless' } })
+    await configure(tx, child.id, {})
+    return child
+  }, context)
+  const a = (await f.action('create', {
+    name: 'Watch',
+    schedule: 'every 30m',
+    subscribers: [target.id],
+  })) as Automation
+  await f.action('run', { id: a.id })
+  const fired = async () => {
+    const conversation = (await f.opened.harness.conversation(target.id, context))!
+    return (await conversation.context(context)).entries.filter(
+      (e) => e.conversationId === target.id && e.kind === 'automations.fired',
+    )
+  }
+  await until(async () => (await fired()).length === 1)
+  expect((await fired())[0].model?.[0]?.content).toBe(
+    `Automation ${a.id} "Watch" fired (Every 30 minutes)`,
+  )
 })
 
 it("delivers a prompt run's answer to its subscribers when the run ends", async () => {
@@ -506,6 +539,7 @@ it("records the branches @ultimate's run read when it creates an ask automation"
     ;(await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate = ultimate.id
   }, context)
   f.provided.set('messages', {
+    ...(f.provided.get('messages') as object),
     owed: async (tx: Tx) => {
       await tx.submission(1 as SubmissionId)
       return { branches: [7] }

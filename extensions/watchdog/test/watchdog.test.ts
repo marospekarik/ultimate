@@ -667,28 +667,31 @@ it('recognizes pi-ai retryable errors, and leaves a conversation that somebody r
   f.release()
 })
 
-it('lets reply:true board messages report their own failures, including during recovery', async () => {
-  const f = await fixture((transcript) =>
-    inputText(transcript) === 'fail' ? error() : fauxAssistantMessage('ok'),
-  )
-  const branch = await f.conversation('Messaged')
+it("continues a run that failed on the user's answer to a card", async () => {
+  const seen: string[] = []
+  const f = await fixture((transcript) => {
+    const text = inputText(transcript)
+    seen.push(text)
+    return text === 'fail' ? error(overloaded) : fauxAssistantMessage('recovered')
+  })
+  const branch = await f.conversation('Answered')
   await f.harness.commit(async (tx) => {
     ;(await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages.push({
       id: 7,
-      from: f.ultimate,
+      from: 'user',
       to: branch,
       text: 'fail',
       at: 0,
       reply: true,
+      re: 6,
       state: 'delivered',
     })
   }, context)
-  await f.detach()
   await (await f.submit(branch, 'fail', 'board:7')).wait(context)
-  await f.reopen()
-  await f.harness.waitForIdle(context)
-  expect(await f.entries()).toHaveLength(0)
-  expect(await f.tasks()).toHaveLength(0)
+  await f.sleeping()
+  f.advance(60_000)
+  await until(async () => seen.length === 2)
+  expect(seen[1]).toMatch(/^Your previous run stopped with a provider error/)
 })
 
 it('continues a stalled run that a reply:true board message started', async () => {

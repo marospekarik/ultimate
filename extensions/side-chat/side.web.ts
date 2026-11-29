@@ -1,5 +1,25 @@
-import type { ConversationId } from '@earendil-works/pi-durable'
-import type { SideChatEndReason, SideChatSourceSession } from './refs.ts'
+import type {
+  SideChatCatchUpKind,
+  SideChatCaughtUp,
+  SideChatEndReason,
+  SideChatSourceSession,
+} from './refs.ts'
+
+const caughtUpNouns: Record<SideChatCatchUpKind, [string, string]> = {
+  landing: ['landing', 'landings'],
+  answer: ['answer', 'answers'],
+  summary: ['summary', 'summaries'],
+  message: ['message', 'messages'],
+  reply: ['reply', 'replies'],
+}
+
+export function caughtUpLine(data: SideChatCaughtUp) {
+  const parts = (Object.keys(caughtUpNouns) as SideChatCatchUpKind[]).flatMap((kind) => {
+    const count = data.counts[kind]
+    return count ? [`${count} ${caughtUpNouns[kind][count === 1 ? 0 : 1]}`] : []
+  })
+  return `caught up: ${parts.join(', ')}${data.more ? ' and earlier' : ''}`
+}
 
 export interface TabKey {
   key: string
@@ -10,10 +30,7 @@ export interface TabKey {
   isComposing: boolean
 }
 
-export function togglesSideMode(
-  event: TabKey,
-  where: { conversation?: ConversationId; ultimate?: number; popup: boolean },
-) {
+export function togglesSideMode(event: TabKey, popup: boolean) {
   return (
     event.key === 'Tab' &&
     !event.shiftKey &&
@@ -21,9 +38,7 @@ export function togglesSideMode(
     !event.ctrlKey &&
     !event.metaKey &&
     !event.isComposing &&
-    !where.popup &&
-    where.conversation !== undefined &&
-    where.conversation === where.ultimate
+    !popup
   )
 }
 
@@ -39,7 +54,7 @@ export function sourceName(
 
 const reasons = {
   quiet: (minutes: number) => `ended after ${minutes} min quiet`,
-  fresh: () => 'started fresh',
+  fresh: () => 'closed',
   answered: () => 'answered the card',
   handoff: () => 'handed off',
 }

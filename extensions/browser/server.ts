@@ -96,15 +96,28 @@ async function browserProcess(browser: Browser) {
   return pid === undefined || start === undefined ? undefined : { pid, start }
 }
 
+type BrowserOwner = { pid: number; start: string }
+const owners = new WeakMap<Browser, Promise<BrowserOwner | undefined>>()
+
 const gone = (error: unknown) => ['ESRCH', 'EPERM'].includes(errnoCode(error) ?? '')
 
-function killDisconnectedBrowserGroup(owner: { pid: number; start: string } | undefined) {
+function killBrowserGroup(owner: BrowserOwner | undefined) {
   if (!owner || identify(owner.pid) !== owner.start) return
   const target = groupTarget(owner.pid)
   try {
     process.kill(target, 'SIGKILL')
   } catch (error) {
     ignoring(gone)(error)
+  }
+}
+
+async function closeBrowser(browser: Browser) {
+  try {
+    await within(closeTimeoutMs, browser.close())
+  } catch (error) {
+    const owner = owners.get(browser) ?? Promise.resolve(undefined)
+    killBrowserGroup(await within(closeTimeoutMs, owner).catch(meansNone))
+    throw error
   }
 }
 
@@ -173,7 +186,13 @@ export default function browserExtension(host: ExtensionHost) {
   const state = host.resource('browser', () => {
     const resource: { launched?: Promise<Browser>; browser?: Browser } = {}
     host.onClose(async () => {
-      if (resource.launched) await (await resource.launched).close()
+      const browser = await resource.launched?.catch(meansNone)
+      resource.launched = undefined
+      resource.browser = undefined
+      if (browser)
+        await closeBrowser(browser).catch((reason: unknown) =>
+          host.notice(`Closing the browser failed: ${String(reason)}`),
+        )
     })
     return resource
   })
@@ -205,10 +224,10 @@ export default function browserExtension(host: ExtensionHost) {
   return defineExtension({
     name: 'browser',
     sections: [
-      section(
-        'visual_verification',
-        () =>
-          'After UI changes, use screenshot and look at the image before claiming success. Use browser to drive fresh pages and inspect errors. Omit url to see your own UI, or pass a relative url such as / (it opens @ultimate) or /?conversation=<id>; do not guess its port. Omit path: the PNG then goes to the home, outside your checkout, where a stray file would block landing; pass path: `<file>.png` only for a screenshot you commit. Pass an instance URL to test another server.',
+      section('visual_verification', (input) =>
+        !input.agent.tools.some((tool) => tool.name === 'screenshot' || tool.name === 'browser')
+          ? undefined
+          : 'After UI changes, use screenshot and look at the image before claiming success. Use browser to drive fresh pages and inspect errors. Omit url to see your own UI, or pass a relative url such as / (it opens @ultimate) or /?conversation=<id>; do not guess its port. Pass an instance URL to test another server.',
       ),
     ],
     tools: [
@@ -237,7 +256,7 @@ export default function browserExtension(host: ExtensionHost) {
       defineTool({
         name: 'browser',
         description:
-          "Drive a fresh browser page and report each step's outcome, then an image unless screenshot: false. width and height set the viewport (width: 375 for a phone); touch: true emulates a touch phone or tablet, and a {resize: [w, h]} step resizes without reloading (a fold, a rotation, a keyboard). Each step times out after 30 s. On an Ultimate page (this UI or a preview) every control is a ui-sdk component: drive it with `ui` steps, not selectors. {ui: 'query', text} finds controls by label or row text, with their ref, state and actions; {ui: 'act', steps: [{ref, action, args?}]} runs actions as the agent (ref: the exact label or a ref) and returns what changed and what appeared, like [{ref: 'System', action: 'press'}] to switch surface or [{ref: 'Keep warm', action: 'setChecked', args: [false]}]; {ui: 'snapshot'} lists the page's controls (long pages stop at 100: prefer query). `send` submits a prompt and `until` waits on state, never a guessed time: 'idle' (that conversation's turn is done), 'quiet' (nothing is busy, branches and subagents included), {entry: kind}, {event: name, where} or {ui: label, is: {checked: false}} (that control has that state; is omitted: it is on the page); until fails after 10 s and says what it saw: a control, a state or an event that takes longer is a bug to report. Only waiting on a model turn ('idle', 'quiet' or {entry: 'assistant'} after a send) passes a longer timeoutMs, at most 120000. eval is not for waiting: no setTimeout sleeps in it; use until. click, fill, press and a selector wait are for testing the interaction itself or pages without ui-sdk; scope them to one card or panel ('[data-entry-id=\"42\"] button:has-text(\"Retry\")'). eval reads what no control holds: transcript text, layout, styles. Use this and the screenshot tool; never write ad hoc Playwright or Chromium scripts through bash.",
+          "Drive a fresh browser page; returns each step's outcome, then an image unless screenshot: false. width and height set the viewport (width: 375 for a phone); touch: true emulates a touch phone or tablet, and a {resize: [w, h]} step resizes without reloading (a fold, a rotation, a keyboard). Steps time out after 30 s. On an Ultimate page, drive controls with ui steps, not selectors: {ui: 'query', text} finds controls by label or row text with their ref, state and actions; {ui: 'act', steps: [{ref, action, args?}]} acts as the agent and returns what changed, e.g. [{ref: 'System', action: 'press'}]; {ui: 'snapshot'} lists up to 100 controls. send submits a prompt; until waits on state, never a guessed time: 'idle' (that conversation's turn done), 'quiet' (nothing busy, children included), {entry: kind}, {event: name, where} or {ui: label, is?}. until fails after 10 s and reports what it saw; only a model turn ('idle', 'quiet', {entry: 'assistant'}) takes a longer timeoutMs, at most 120000. click, fill, press and selector waits are for testing the interaction itself or non-ui-sdk pages; scope them to one card. eval reads what no control holds (transcript text, layout, styles), never to wait. Use this and the screenshot tool; never write ad hoc Playwright or Chromium scripts through bash.",
         parameters: obj({
           ...base,
           steps: arr(
@@ -541,6 +560,7 @@ export default function browserExtension(host: ExtensionHost) {
             })
             if (state.launched === launched) state.browser = browser
             const owner = browserProcess(browser).catch(meansNone)
+            owners.set(browser, owner)
             browser.once('disconnected', () => {
               if (state.launched === launched) {
                 state.launched = undefined
@@ -549,7 +569,7 @@ export default function browserExtension(host: ExtensionHost) {
               inProcess(
                 'the disconnected browser was launched by this process',
                 owner
-                  .then(killDisconnectedBrowserGroup)
+                  .then(killBrowserGroup)
                   .catch((error: unknown) =>
                     host.notice(`Killing a disconnected browser failed: ${String(error)}`),
                   ),
@@ -665,7 +685,7 @@ export default function browserExtension(host: ExtensionHost) {
         state.launched = undefined
         state.browser = undefined
       }
-      await within(closeTimeoutMs, browser.close()).catch((reason: unknown) =>
+      await closeBrowser(browser).catch((reason: unknown) =>
         host.notice(`Closing the wedged browser failed: ${String(reason)}`),
       )
     }

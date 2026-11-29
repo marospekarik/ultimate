@@ -15,6 +15,7 @@ afterEach(() => vi.unstubAllEnvs())
 
 const inertHost = {
   home: '',
+  userHome: '/home/someone',
   harness: undefined as never,
   images: undefined as never,
   need: (() => ({})) as ExtensionHost['need'],
@@ -31,8 +32,8 @@ it('uses a 600-second default tripwire and leaves explicit timeouts unchanged', 
   const wrapper = codingTools({
     ...inertHost,
     emit: vi.fn<ExtensionHost['emit']>() as ExtensionHost['emit'],
-  }).wraps!.find((wrap) => 'tool' in wrap && wrap.tool === 'bash')!
-  if (!('tool' in wrapper)) throw new Error('Missing bash wrapper')
+  }).wraps!.find((wrap) => wrap.kind === 'tool' && wrap.tool === 'bash')!
+  if (wrapper.kind !== 'tool') throw new Error('Missing bash wrapper')
   const bash = wrapper.wrap({ ...createBashTool(), execute })
   const api = {} as ToolExecutionApi
   await expect(bash.execute({ command: 'sleep' }, api, context)).rejects.toThrow(
@@ -73,6 +74,23 @@ function png(width: number, height: number) {
     chunk('IEND', Buffer.alloc(0)),
   ])
 }
+
+it('refuses the secret store however the path is written', async () => {
+  const read = codingTools({
+    ...inertHost,
+    userHome: '/home/someone',
+    emit: vi.fn<ExtensionHost['emit']>() as ExtensionHost['emit'],
+  }).tools!.find((tool) => tool.name === 'read')!
+  const api = {
+    env: new NodeExecutionEnv({ cwd: '/home/someone/.ultimate' }),
+  } as unknown as ToolExecutionApi
+  for (const path of [
+    '@secrets.json',
+    './secrets.json',
+    'file:///home/someone/.ultimate/secrets.json',
+  ])
+    await expect(read.execute({ path }, api, context)).rejects.toThrow('Secrets panel')
+})
 
 it('reads an image past the 2000 px limit shrunk to fit, keeping its aspect ratio', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ultimate-read-'))
