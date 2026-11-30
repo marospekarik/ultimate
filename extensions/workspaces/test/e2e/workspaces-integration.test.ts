@@ -861,7 +861,7 @@ async function rootNotes(f: Awaited<ReturnType<typeof fixture>>) {
 it.concurrent('emits one landed event and notes the root once, across a replayed report and a reopen', async () => {
   const f = await lander({})
   f.prepared.registry.install(lineage(f.host))
-  const task = createLander(f.host, Workspaces, (_source, operation) => operation(), {
+  const { Lander: task } = createLander(f.host, Workspaces, (_source, operation) => operation(), {
     starter: async () => undefined,
     working: async () => false,
     conclude: async () => {},
@@ -3006,4 +3006,76 @@ it.concurrent('pr mode: a submission while the lander sleeps between polls resta
   })
   const index = (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
   expect(index.queue.filter((item) => item.state === 'pr')).toHaveLength(2)
+})
+
+// Regression: the lander slept between PR polls as a foreground task, so Fall asleep refused for as long as
+// any pull request stayed open. Its PRs also stayed behind in the old chapter's queue.
+it.concurrent('pr mode: waits between polls in the background, and a carried PR lands with its outcome sent to the new chapter', async () => {
+  const { paths, bare } = await withRemote()
+  const f = await lander({ pr: { remote: 'origin', base: 'main' } }, paths)
+  let state: 'OPEN' | 'MERGED' = 'OPEN'
+  let opened = false
+  f.host.resource<unknown>(
+    'workspaces.gh',
+    () => async (_cwd: string, _remote: string, args: string[]) => {
+      const url = 'https://github.com/example/my-app/pull/7'
+      if (args[0] === 'auth') return ''
+      if (args[1] === 'create') opened = true
+      if (args[1] === 'create') return url
+      if (args[1] === 'list') return JSON.stringify(opened ? [{ number: 7, url }] : [])
+      return JSON.stringify({ state, url })
+    },
+  )
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const tip = await commit((await f.service.get(id, context))!.path, 'carried.txt')
+  await f.service.submit(id, 'None', context)
+  const index = async () =>
+    (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
+  const source = await realpath(f.projectRoot)
+  const waiting = async () => {
+    const task = await f.opened.harness.commit(
+      async (tx) => tx.task((await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).landers[source]),
+      context,
+    )
+    return task?.kind === 'workspaces.pr-wait' && task.state.status === 'sleeping'
+  }
+  await until(waiting)
+  const landerId = (await index()).landerConversations[source]
+  const foreground = (await f.opened.harness.inspect(context)).tasks.filter(
+    ({ record }) => record.conversationId === landerId && !record.background,
+  )
+  expect(foreground).toEqual([])
+
+  // The new chapter: its queue starts empty and the branch is not there; its @ultimate hears the outcome.
+  const [entry] = await f.opened.harness.commit((tx) => f.service.openPullRequests(tx), context)
+  await f.opened.harness.abortTask((await index()).landers[source], context)
+  await f.opened.harness.commit(async (tx) => {
+    ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).queue = []
+  }, context)
+  const ultimate = await f.opened.harness.commit(
+    async (tx) => (await tx.createConversation({ ownership: { kind: 'ownerless' } })).id,
+    context,
+  )
+  state = 'MERGED'
+  await git(bare, 'update-ref', 'refs/heads/main', tip)
+  await f.opened.harness.commit(
+    (tx) =>
+      f.service.carryPullRequests(
+        tx,
+        [{ ...entry, conversationId: 999 as ConversationId }],
+        'the-beginning',
+        ultimate,
+      ),
+    context,
+  )
+  await f.service.pollCarried(context)
+  await until(
+    async () => !(await index()).queue.length && !Object.keys((await index()).landers).length,
+  )
+  expect(await git(f.projectRoot, 'rev-parse', 'main')).toBe(tip)
+  const view = await (await f.opened.harness.conversation(ultimate, context))!.context(context)
+  const report = view.entries.find((item) => item.kind === 'workspaces.lander-report')
+  expect(JSON.stringify(report?.model)).toContain('was merged as PR #7')
+  expect(JSON.stringify(report?.model)).toContain('is in chapter the-beginning')
 })

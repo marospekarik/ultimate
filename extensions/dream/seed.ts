@@ -10,6 +10,7 @@ import type { MemoryItem } from '../lineage/refs.ts'
 import { TodosApi } from '../todos/api.ts'
 import { Memory, Roots } from '../lineage/api.ts'
 import { Messages } from '../messages/api.ts'
+import { WorkspacesApi } from '../workspaces/api.ts'
 import type { Automation } from '../automations/types.shared.ts'
 import { BuiltInDoc, PauseDoc } from './built-ins.ts'
 import type { Prepared } from './refs.ts'
@@ -91,6 +92,7 @@ export async function buildSeed(host: ExtensionHost, prepared: Prepared): Promis
     for (const slug of about)
       if (!memories[slug]) throw new Error(`Chapter seed lost user memory ${slug}`)
     const todos = (await host.want(TodosApi)?.listOpen(tx)) ?? []
+    const pullRequests = (await host.want(WorkspacesApi)?.openPullRequests(tx)) ?? []
     const own = (await tx.doc(BuiltInDoc, ROOT_CONVERSATION_ID)).id
     const builtIn = automations.find((item) => item.id === own)
     const ownPause = (await tx.doc(PauseDoc, ROOT_CONVERSATION_ID)).id
@@ -154,12 +156,14 @@ export async function buildSeed(host: ExtensionHost, prepared: Prepared): Promis
       questions,
       automations: triggers,
       scripts: watchers,
+      ...(pullRequests.length ? { pullRequests } : {}),
       counts: {
         memories: Object.keys(memories).length,
         todos: todos.length,
         questions: questions.length,
         automations: triggers.length,
         scripts: watchers.length,
+        ...(pullRequests.length ? { pullRequests: pullRequests.length } : {}),
       },
       builtIn: builtInOf(builtIn),
       builtInPause: builtInOf(builtInPause),
@@ -241,6 +245,10 @@ export async function applySeed(host: ExtensionHost) {
         ]
         for (const item of carried) await todos.addCarried(tx, item)
       }
+      if (seed.pullRequests?.length)
+        await host
+          .want(WorkspacesApi)
+          ?.carryPullRequests(tx, seed.pullRequests, seed.from.name, ultimate.id)
       await ultimate.admit(tx, {
         type: 'input',
         requestId: `dream.chapter:${host.chapter.name}`,
@@ -260,6 +268,7 @@ export async function applySeed(host: ExtensionHost) {
       receipt.applied = Date.now()
     }, context)
   }
+  if (seed.pullRequests?.length) await host.want(WorkspacesApi)?.pollCarried(context)
   const signal = new AbortController().signal
   const schedulersAfterSeedCommit = seed.automations
   for (const automation of schedulersAfterSeedCommit) {

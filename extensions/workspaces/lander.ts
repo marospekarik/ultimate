@@ -379,6 +379,7 @@ type UnderwayReportPhase = {
   text: string
   headline: string
   outcome: WorkspaceIndex['results'][string]
+  carriedTo?: ConversationId
 }
 
 type State =
@@ -441,6 +442,20 @@ export function createLander(
     return path
   }
 
+  async function endUntilNextPoll(tx: Tx, runtime: Runtime, source: string) {
+    const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+    index.landers[source] = await tx.createTask(
+      PullRequestWait,
+      { source, until: runtime.now() + pullRequestPollIntervalMs },
+      {
+        conversationId: runtime.conversationId,
+        ownership: { kind: 'conversation' },
+        background: true,
+      },
+    )
+    return { status: 'terminal', outcome: { status: 'completed', result: null } } as const
+  }
+
   function landingOutcomeCommitter(runtime: Runtime, context: Context, entry: QueueEntry) {
     const id = entry.id
     const commitLandingOutcome = (text: string, outcome: LanderOutcome, sha = outcome.sha) =>
@@ -448,7 +463,8 @@ export function createLander(
         const draft = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
         const steps = draft.queue.find((item) => item.id === id)!.steps
         draft.queue = draft.queue.filter((item) => item.id !== id)
-        if (outcome.sha) draft.items[String(entry.conversationId)].landed = outcome.sha
+        const workspace = draft.items[String(entry.conversationId)]
+        if (outcome.sha && workspace) workspace.landed = outcome.sha
         draft.results[id] = {
           ...outcome,
           at: entry.at,
@@ -503,7 +519,8 @@ export function createLander(
             conversationId: entry.conversationId,
             outcome: draft.results[id],
             headline: starterLine(entry.conversationId, sha ?? '', draft.results[id]),
-            text: `[lander] Submission ${id} (#${entry.conversationId}, ${entry.tip.slice(0, 7)}) ${text}\nLog: lander conversation #${runtime.conversationId}.`,
+            text: `[lander] Submission ${id} (#${entry.conversationId}, ${entry.tip.slice(0, 7)}) ${text}\nLog: lander conversation #${runtime.conversationId}.${entry.carried ? `\nIts branch #${entry.conversationId} is in chapter ${entry.carried.chapter}: this pull request was carried here when the project fell asleep.` : ''}`,
+            ...(entry.carried ? { carriedTo: entry.carried.to } : {}),
           },
         }
       }, context)
@@ -1067,11 +1084,7 @@ export function createLander(
                 output: 'lander.pr is no longer set; its pull requests are not being polled',
               })
             host.notice('lander.pr is no longer set; open pull requests are not being polled')
-            return {
-              status: 'sleeping',
-              until: runtime.now() + pullRequestPollIntervalMs,
-              checkpoint: { phase: 'next' },
-            }
+            return endUntilNextPoll(tx, runtime, source)
           }, context)
         for (const item of open)
           try {
@@ -1091,11 +1104,7 @@ export function createLander(
         const decided = decidePolls(open, states)
         const ended = decided.merged[0] ?? decided.closed[0]
         if (ended === undefined)
-          return runtime.sleepUntil(
-            runtime.now() + pullRequestPollIntervalMs,
-            { phase: 'next' },
-            context,
-          )
+          return runtime.commit((tx) => endUntilNextPoll(tx, runtime, source), context)
         const entry = open.find((item) => item.id === ended)!
         const commitLandingOutcome = landingOutcomeCommitter(runtime, context, entry)
         const pr = entry.pr!
@@ -1126,11 +1135,7 @@ export function createLander(
           host.notice(
             `Fetching ${name}/${branch} for merged PR #${pr.number} failed: ${String(error)}`,
           )
-          return runtime.sleepUntil(
-            runtime.now() + pullRequestPollIntervalMs,
-            { phase: 'next' },
-            context,
-          )
+          return runtime.commit((tx) => endUntilNextPoll(tx, runtime, source), context)
         }
         const fetched = await git(source, 'rev-parse', `refs/remotes/${name}/${branch}`)
         const start = await runtime.memo<{ tip: string; base: string }>(
@@ -1199,13 +1204,13 @@ export function createLander(
         )
       },
       report: async (task, runtime, context) => {
-        const { id, conversationId, text, headline, outcome } = task.state.checkpoint
+        const { id, conversationId, text, headline, outcome, carriedTo } = task.state.checkpoint
         const branch = conversationId
         const entry = { kind: LanderReportEntry.kind, data: { id, outcome } }
         const next = { status: 'running', checkpoint: { phase: 'next' } } as const
-        if (outcome.outcome === 'failed') {
+        if (outcome.outcome === 'failed' || carriedTo !== undefined) {
           await (
-            await runtime.conversation(branch, context)
+            await runtime.conversation(carriedTo ?? branch, context)
           )?.submit(
             {
               type: 'input',
@@ -1345,5 +1350,37 @@ export function createLander(
         return { status: 'terminal', outcome: { status: 'aborted' } }
       }, context),
   })
-  return Lander
+  const PullRequestWait = defineTask<
+    { source: string; until: number },
+    { phase: 'wait' } | { phase: 'poll' },
+    null
+  >({
+    name: 'workspaces.pr-wait',
+    version: 1,
+    initial: () => ({ phase: 'wait' }),
+    phases: {
+      wait: (task, runtime, context) =>
+        runtime.sleepUntil(task.input.until, { phase: 'poll' }, context),
+      poll: (task, runtime, context) =>
+        runtime.commit(async (tx) => {
+          const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+          const { source } = task.input
+          if (index.landers[source] === runtime.taskId)
+            index.landers[source] = await tx.createTask(
+              Lander,
+              { source },
+              { conversationId: runtime.conversationId, ownership: { kind: 'conversation' } },
+            )
+          return { status: 'terminal', outcome: { status: 'completed', result: null } }
+        }, context),
+    },
+    abort: (task, runtime, context) =>
+      runtime.commit(async (tx) => {
+        const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+        if (index.landers[task.input.source] === runtime.taskId)
+          delete index.landers[task.input.source]
+        return { status: 'terminal', outcome: { status: 'aborted' } }
+      }, context),
+  })
+  return { Lander, PullRequestWait }
 }

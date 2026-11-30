@@ -96,7 +96,9 @@ questions, and enabled automations and scripts, with counts. The built-in dream 
 seed says only whether each was enabled, and the new chapter makes its own. Conversation docs are read through the
 host's exported tokens; both trigger kinds are read through the single automations list action. Enabled schedule
 records keep name, optional prompt, schedule and run profile, but no subscribers: conversation ids do not survive a
-chapter. Schedules without a prompt become recreation to-dos. To-dos are read and added through the optional
+chapter. Schedules without a prompt become recreation to-dos. The lander's open pull requests come from
+`WorkspacesApi.openPullRequests` and are queued again in the new chapter by `carryPullRequests`, addressed to its
+@ultimate. To-dos are read and added through the optional
 `TodosApi`: without it the seed still applies and wakes @ultimate, but no to-dos are read or added.
 
 On open, dream applies a chapter's seed in one commit with `dream.seed.applied` on conversation 1: memories keep
