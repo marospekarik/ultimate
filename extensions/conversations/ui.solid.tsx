@@ -4,9 +4,9 @@
  * extensions describe a conversation (its working phase, its plan task).
  */
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { icons } from '@lucide/solid'
+import { Bot, Brain, GitMerge, ScrollText } from '@lucide/solid'
 import { dynamic } from '@solidjs/web'
-import { Show, createMemo } from 'solid-js'
+import { Show, createEffect, createMemo, createSignal } from 'solid-js'
 import { ROOT, cn, useConversations, useDocOf, useUiState } from '@/sdk/solid'
 import {
   conversationRefParts,
@@ -77,6 +77,10 @@ const presenceClass: Record<Presence, string> = {
   idle: 'bg-muted-foreground/60',
 }
 
+const tileIcons = { Bot, Brain, GitMerge, ScrollText }
+const lucide = { promise: undefined as Promise<{ [name: string]: typeof Bot }> | undefined }
+const loadLucide = () => (lucide.promise ??= import('@lucide/solid').then((module) => module.icons))
+
 /** The standing agent's mark, at transcript size by default, with an optional presence dot. */
 export function AgentMark(props: {
   name: string
@@ -84,7 +88,21 @@ export function AgentMark(props: {
   presence?: Presence
 }) {
   const marks = useDocOf(() => ROOT, MarksDoc)
-  const tile = createMemo(() => agentMark(props.name, marks(), icons))
+  const [customIcons, setCustomIcons] = createSignal<{ [name: string]: typeof Bot } | undefined>()
+  const custom = () => marks()?.[props.name]?.icon
+  createEffect(
+    () => {
+      const name = custom()
+      return name !== undefined && !(name in tileIcons)
+    },
+    (needsLucide) => {
+      if (needsLucide) void loadLucide().then(setCustomIcons)
+    },
+  )
+  const tile = createMemo(() => {
+    const loaded = customIcons()
+    return agentMark(props.name, marks(), loaded ?? tileIcons, loaded !== undefined)
+  })
   const Icon = dynamic(() => tile().Icon)
   return (
     <span

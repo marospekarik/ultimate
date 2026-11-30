@@ -46,13 +46,13 @@ const builtinTiles = {
 }
 const warned = new Set<string>()
 
-function iconOf<Icon>(icons: Readonly<Record<string, Icon>>, name?: string) {
+function iconOf<Icon>(icons: Readonly<Record<string, Icon>>, complete: boolean, name?: string) {
   if (!name) return icons.Bot
   const key = name.replace(/(^|-)([a-z0-9])/g, (_, _dash: string, letter: string) =>
     letter.toUpperCase(),
   )
   if (icons[key]) return icons[key]
-  if (!warned.has(name)) {
+  if (complete && !warned.has(name)) {
     warned.add(name)
     console.warn(`Unknown lucide icon "${name}" in an agent definition; showing the default`)
   }
@@ -71,6 +71,7 @@ export function agentMark<Icon>(
   name: string,
   marks: Marks,
   icons: Readonly<Record<string, Icon>>,
+  complete = true,
 ): MarkTile<Icon> {
   const style = marks?.[name]
   if (name === 'ultimate') {
@@ -85,7 +86,7 @@ export function agentMark<Icon>(
   }
   return {
     tint: isMarkTint(style?.tint) ? tintClasses[style.tint] : fallbackTint,
-    Icon: iconOf(icons, style?.icon),
+    Icon: iconOf(icons, complete, style?.icon),
     iconClass: 'size-[60%]',
     strokeWidth: 2,
   }
