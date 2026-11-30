@@ -10,6 +10,7 @@ export type Wait =
 export type WaitFacts = {
   working?: boolean
   messages: readonly {
+    id?: number
     from: number | 'user' | 'remote'
     to: number | 'user' | 'remote'
     reply: boolean
@@ -17,6 +18,32 @@ export type WaitFacts = {
     remote?: { project: string }
   }[]
   automations?: readonly { name: string; nextAt?: number; subscribers: readonly number[] }[]
+}
+
+const sentIndex = new WeakMap<
+  WaitFacts['messages'],
+  {
+    version: string
+    from: Map<WaitFacts['messages'][number]['from'], WaitFacts['messages'][number][]>
+  }
+>()
+
+const boardVersion = (messages: WaitFacts['messages']) =>
+  `${messages.length}:${messages.at(-1)?.id}`
+
+export function messagesFrom(messages: WaitFacts['messages'], id: number): WaitFacts['messages'] {
+  const version = boardVersion(messages)
+  let index = sentIndex.get(messages)
+  if (index?.version !== version) {
+    index = { version, from: new Map() }
+    for (const message of messages) {
+      const list = index.from.get(message.from)
+      if (list) list.push(message)
+      else index.from.set(message.from, [message])
+    }
+    sentIndex.set(messages, index)
+  }
+  return index.from.get(id) ?? []
 }
 
 export function waitedOn(id: number, messages: WaitFacts['messages']): number[] {
@@ -28,7 +55,7 @@ export function waitedOn(id: number, messages: WaitFacts['messages']): number[] 
 
 export function waitsOn(id: number, facts: WaitFacts): Wait | undefined {
   if (facts.working) return { on: 'work' }
-  const sent = facts.messages.filter((m) => m.from === id)
+  const sent = messagesFrom(facts.messages, id)
   if (sent.some(openQuestion)) return { on: 'user' }
   const [agent] = waitedOn(id, sent)
   if (agent !== undefined) return { on: 'agent', to: agent }

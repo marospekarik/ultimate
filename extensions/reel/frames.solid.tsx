@@ -1,6 +1,4 @@
-import { api } from '@/sdk/solid'
-import { imagesOf } from '../../lib/entries.shared.ts'
-import { offsetEntryId } from '../../lib/ids.shared.ts'
+import { imageUrl } from '../../lib/entries.shared.ts'
 import type { Frame } from './refs.ts'
 
 const KEPT = 12
@@ -35,17 +33,9 @@ function remembered(
 }
 
 const sourceOf = (frame: Frame) =>
-  remembered(sources, KEPT, frame, async () => {
-    const page = await api.history(
-      frame.conversation,
-      offsetEntryId(frame.entry, 1),
-      undefined,
-      frame.entry,
-    )
-    const image = imagesOf(page.entries.find((entry) => entry.id === frame.entry))[frame.image]
-    if (!image) throw new Error(`Screenshot ${frame.entry} is gone`)
-    return `data:${image.mimeType};base64,${image.data}`
-  })
+  remembered(sources, KEPT, frame, async () =>
+    imageUrl(frame.conversation, frame.entry, frame.image),
+  )
 
 export async function imageOf(frame: Frame) {
   const src = await sourceOf(frame)

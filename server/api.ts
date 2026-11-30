@@ -21,6 +21,7 @@ import type {
   PresentPage,
   UiOp,
 } from '../shared/protocol.ts'
+import { imageBlocks, serveImagesByUrl } from './images.ts'
 import { createReads } from './reads.ts'
 import type { Reads } from './reads.ts'
 import {
@@ -533,9 +534,9 @@ export async function createApi(
       })
     function deliverSnapshotsThenOps() {
       if (live) {
-        send('view', live.value)
+        send('view', serveImagesByUrl(live.value))
         live.start(async (call) => {
-          if (call.kind === 'value') send('ops', call.ops)
+          if (call.kind === 'value') send('ops', serveImagesByUrl(call.ops))
         })
       }
       for (const doc of docs) follow(doc.kind, doc.watch)
@@ -767,9 +768,40 @@ export async function createApi(
           )
           const entries = page.items.slice(0, size)
           json(200, {
-            entries,
+            entries: serveImagesByUrl(entries),
             before: page.items.length > size ? entries.at(-1)!.id : undefined,
           })
+          return true
+        }
+        const imageRoute = /^\/api\/conversations\/(\d+)\/entries\/(\d+)\/images\/(\d+)$/.exec(
+          url.pathname,
+        )
+        if (request.method === 'GET' && imageRoute) {
+          const id = parseConversationId(Number(imageRoute[1]))
+          const entryId = parseEntryId(Number(imageRoute[2]))
+          if (!Number.isSafeInteger(id) || !Number.isSafeInteger(entryId))
+            throw new HttpError(404, 'Unknown image')
+          const conversation = await harness.conversation(id, context)
+          if (!conversation) throw new HttpError(404, 'Unknown conversation')
+          const [entry] = (
+            await conversation.entries(
+              { minEntryId: entryId, maxEntryId: entryId },
+              1,
+              undefined,
+              context,
+            )
+          ).items
+          const block = entry && imageBlocks(entry)[Number(imageRoute[3])]
+          if (!block || !imageMimeTypes.includes(block.mimeType))
+            throw new HttpError(404, 'Unknown image')
+          const bytes = Buffer.from(block.data, 'base64')
+          response.writeHead(200, {
+            'Content-Type': block.mimeType,
+            'Content-Length': bytes.length,
+            'Cache-Control': 'private, max-age=31536000, immutable',
+            'X-Content-Type-Options': 'nosniff',
+          })
+          response.end(bytes)
           return true
         }
         if (request.method === 'GET' && url.pathname === '/api/models') {

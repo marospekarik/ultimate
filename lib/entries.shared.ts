@@ -15,6 +15,25 @@ export function imagesOf(entry: EntryRecord | undefined) {
   )
 }
 
+export type ShownImage = { mimeType: string; data?: string; url?: string }
+
+export const imageUrl = (conversation: number, entry: number, index: number) =>
+  `/api/conversations/${conversation}/entries/${entry}/images/${index}`
+
+export const imageSrc = (image: ShownImage) =>
+  image.url ?? `data:${image.mimeType};base64,${image.data}`
+
+export function shownImagesOf(entry: EntryRecord | undefined): ShownImage[] {
+  return (entry?.model ?? []).flatMap((message) =>
+    (message.role === 'user' || message.role === 'toolResult') &&
+    typeof message.content !== 'string'
+      ? message.content.flatMap((block) =>
+          block.type === 'image' ? [block as ShownImage & { type: 'image' }] : [],
+        )
+      : [],
+  )
+}
+
 export async function latestImagesEntry(tx: Tx, conversationId: ConversationId) {
   const noImagesInCurrentTurn =
     'images: "latest" found no images in this turn (your current input and the tool results since)'

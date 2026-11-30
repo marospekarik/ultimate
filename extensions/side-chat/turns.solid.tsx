@@ -14,6 +14,7 @@ import {
   UserText,
 } from '@/sdk/solid'
 import { drawWave } from '../dictation/ui.solid.tsx'
+import type { ShownImage } from '../../lib/entries.shared.ts'
 import {
   dock,
   imagesIn,
@@ -110,7 +111,7 @@ export function SideChatTurnView(props: {
   turn: {
     key: string
     data: SideChatTurn
-    images: readonly { data: string; mimeType: string }[]
+    images: readonly ShownImage[]
   }
   record?: EntryRecord
   submitted?: boolean

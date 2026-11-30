@@ -656,10 +656,11 @@ export function imagesOf(entry: EntryRecord) {
 
 export function imagesIn(content: unknown) {
   return Array.isArray(content)
-    ? (content as { type: string; data?: string; mimeType?: string }[]).flatMap((part) =>
-        part.type === 'image' && part.data && part.mimeType
-          ? [{ data: part.data, mimeType: part.mimeType }]
-          : [],
+    ? (content as { type: string; data?: string; url?: string; mimeType?: string }[]).flatMap(
+        (part) =>
+          part.type === 'image' && (part.data || part.url) && part.mimeType
+            ? [{ data: part.data, url: part.url, mimeType: part.mimeType }]
+            : [],
       )
     : []
 }
