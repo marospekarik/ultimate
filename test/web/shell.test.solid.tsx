@@ -292,7 +292,7 @@ it('hides a status item the user unticks, but keeps a hidden item that fails', a
       },
     }),
   })
-  uiState.set('shell.statusHidden', ['broken'])
+  uiState.set('statusline.hidden', ['broken'])
   const container = renderSolid(() => <StatusLine />)
   flush()
   await settle()
@@ -305,10 +305,10 @@ it('hides a status item the user unticks, but keeps a hidden item that fails', a
   const result = await agent.act({ steps: [{ ref: box.ref, action: 'setChecked', args: [false] }] })
   expect(result.ok).toBe(true)
   flush()
-  expect(uiState.snapshot()['shell.statusHidden']).toEqual(['broken', 'chip'])
+  expect(uiState.snapshot()['statusline.hidden']).toEqual(['broken', 'chip'])
   expect(item('chip').className).toBe('hidden has-[[data-extension-error]]:contents')
   expect(item('broken').className).toBe(item('chip').className)
   expect(item('broken').querySelector('[data-extension-error="broken"]')).not.toBeNull()
-  uiState.delete('shell.statusHidden')
+  uiState.delete('statusline.hidden')
   container.remove()
 })

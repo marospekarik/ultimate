@@ -57,7 +57,7 @@ const statusSlots = ['statusline.left', 'statusline.right'] as const
 
 export function StatusLine() {
   const viewport = useViewport()
-  const [hidden] = useUiState<string[]>('shell.statusHidden', [])
+  const [hidden] = useUiState<string[]>('statusline.hidden', [])
   return (
     <footer
       class="status-line flex h-7 shrink-0 items-center gap-4 overflow-hidden border-t border-border/70 bg-sidebar px-3 font-mono text-[11.5px] text-muted-foreground max-md:px-8 md:pointer-coarse:box-content md:pointer-coarse:px-7 md:pointer-coarse:pb-3"
@@ -93,12 +93,14 @@ export function StatusLine() {
 
 function StatusChoice() {
   const extensions = useExtensions()
-  const [hidden, setHidden] = useUiState<string[]>('shell.statusHidden', [])
-  const names = createMemo(() => [
-    ...new Set(
-      statusSlots.flatMap((slot) => slotItems(extensions(), slot).map((item) => item.extension)),
-    ),
-  ])
+  const [hidden, setHidden] = useUiState<string[]>('statusline.hidden', [])
+  const names = createMemo(() =>
+    [
+      ...new Set(
+        statusSlots.flatMap((slot) => slotItems(extensions(), slot).map((item) => item.extension)),
+      ),
+    ].toSorted(),
+  )
   const show = (name: string, on: boolean) =>
     setHidden((current) =>
       on ? current.filter((each) => each !== name) : [...new Set([...current, name])],
@@ -116,7 +118,7 @@ function StatusChoice() {
         <span class="px-2 pt-1 pb-1.5 section-label">status bar</span>
         <For each={names()}>
           {(name) => (
-            <label class="flex h-8 items-center gap-2.5 rounded-md px-2 hover:bg-accent hover:text-foreground">
+            <label class="flex h-7 items-center gap-2.5 rounded-md px-2 hover:bg-accent hover:text-foreground">
               <Checkbox
                 aria-label={`Show ${name}`}
                 bind={[() => !hidden().includes(name), (on) => show(name, on)]}
