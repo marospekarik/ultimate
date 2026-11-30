@@ -94,8 +94,6 @@ export async function send(
   const standing = await host.harness().snapshot(Standing, ROOT_CONVERSATION_ID, ctx)
   const primaryId = standing?.ultimate
   const front = from !== primaryId && (await isFront(host, standing, from, ctx))
-  const primaryOrFrontMessagesSteerByDefault = from !== 'user' && (from === primaryId || front)
-  const steer = input.steer ?? primaryOrFrontMessagesSteerByDefault
 
   const parent = from === 'user' ? undefined : await parentOf(host, from, ctx)
   const starter = parent ?? (await starterOf(host, from, ctx))
@@ -113,6 +111,9 @@ export async function send(
     )
   const to = await resolveRecipient(host, input.to, from, ctx)
   const settler = via ? await senderName(host, via.conversation, ctx) : undefined
+  const toOwnSubagent =
+    from !== 'user' && typeof to === 'number' && (await parentOf(host, to, ctx)) === from
+  const steer = input.steer ?? (from !== 'user' && (from === primaryId || front || toOwnSubagent))
   const fromLabel = via
     ? `user (settled for them by ${settler}, from what they said in its chat)`
     : await senderName(host, from, ctx)
@@ -210,7 +211,7 @@ export async function send(
       from,
       to,
       text: input.text,
-      reply: input.reply ?? true,
+      reply: !toOwnSubagent && input.reply !== false,
       state: to === 'user' ? 'delivered' : 'sent',
       ...(re === undefined ? {} : { re }),
       ...(callId === undefined ? {} : { call: callId }),

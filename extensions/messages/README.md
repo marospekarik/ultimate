@@ -9,7 +9,7 @@ Durable messages between conversations, standing agents and the user. Built in a
   so `to: 'user'` is refused. A subagent may message only its parent. Self-messages, unknown conversations, tallies
   (use `note`) and the lander are refused; an unknown standing name lists the valid ones.
 - **Delivery.** An idle recipient wakes. A busy one gets a follow-up after its current run, or steering with
-  `steer: true` (the default for @ultimate's and fronts' messages). A message to a concluded conversation resumes it.
+  `steer: true` (the default for @ultimate's and fronts' messages, and a parent's to its own subagent, as with `subagent message`). A message to a concluded conversation resumes it.
 - **Answers.** With `reply` (the default) the recipient's final answer returns as a `board.reply`, steering the
   sender; one answer to several of the sender's messages closes them all. An unanswered input returns `failed`, or
   `stopped` when a person pressed Stop; when a `ChildFailures` provider (the watchdog) continues that failed run by
@@ -17,6 +17,8 @@ Durable messages between conversations, standing agents and the user. Built in a
   message back to a sender you still owe an answer (its reply-expected message is delivered and open) settles it as
   that answer, from codemode too. It ends the run only as the sole call of a top-level tool round; for
   @ultimate, only when every input of the run came from that sender. A message still queued is unread and never owed. `reply: false` is one-way.
+  A parent's message to its own subagent is always one-way: the subagent's next final answer reaches the parent as
+  its report (`subagents.report`), the one channel back, like a tool result.
 - **Images.** `images` forwards images from the sender's conversation: `'latest'` takes the newest entry with images in
   the current turn and fails when there is none; an entry id names an older one. At most `maxImages`, each at most
   `maxImageBytes` (`shared/protocol.ts`). `branch` takes `images` for its first message too, and the `subagent` tool

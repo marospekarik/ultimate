@@ -40,6 +40,8 @@ import { setAutomaticSummaries, Summaries } from '../../../conversations/summary
 import { setStanding } from '../../../conversations/server.ts'
 import { SubmitAfter, submitAfter } from '../../../conversations/submit.ts'
 import self from '../../../self/server.ts'
+import codingTools from '../../../coding-tools/server.ts'
+import { BackgroundEndedEntry } from '../../../coding-tools/refs.ts'
 import messagesExtension from '../../../messages/server.ts'
 import { send as sendMessage } from '../../../messages/send.ts'
 import { Messages, MessagesApi } from '../../../messages/api.ts'
@@ -1448,6 +1450,22 @@ it.concurrent('wakes the starter once when a landed branch ends a run still busy
   ).toMatchObject({ type: 'input' })
   expect(JSON.stringify(escalations[0].model)).toContain(`Landed branch #${id} is still open`)
 })
+it.concurrent('keeps a landed branch open while its background command runs and concludes it after the exit run', async () => {
+  const { f, id, open, branchRuns } = await landedWhileBusy()
+  f.prepared.registry.install(codingTools({ ...f.host, home: f.home, userHome: f.directory }))
+  await f.opened.harness.commit(async (tx) => {
+    const log = await tx.doc(Messages, ROOT_CONVERSATION_ID)
+    log.messages.find((m) => m.id === open)!.state = 'answered'
+  }, context)
+  const go = join(f.directory, 'go')
+  const command = `until [ -e '${go}' ]; do sleep 0.05; done`
+  await branchRuns(`CALL ${JSON.stringify({ tool: 'bash', args: { command, background: true } })}`)
+  expect(await concludedIds(f)).not.toContain(id)
+  await writeFile(go, '')
+  await until(async () => (await concludedIds(f)).includes(id))
+  const view = await (await f.opened.harness.conversation(id, context))!.context(context)
+  expect(view.entries.filter((entry) => entry.kind === BackgroundEndedEntry.kind)).toHaveLength(1)
+})
 it.concurrent('wakes only the submitter on a failed landing and leaves it open', async () => {
   const { f, id } = await concluding()
   f.host.projectSettings = async () => ({ lander: { checks: ['exit 1'] } })
@@ -2834,6 +2852,27 @@ it.concurrent('the tool gate blocks a checkout removed after the provider reques
   const result = await f.call(id, 'write_commit')
   expect(result?.role === 'toolResult' && result.isError).toBe(true)
   expect(JSON.stringify(result)).toContain('Workspace checkout is missing or unregistered:')
+  expect(f.writes).toBe(0)
+})
+
+it.concurrent('the tool gate names a git failure instead of a missing checkout', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  f.prepared.faux!.setResponses([
+    async () => {
+      await git(workspace.source, 'config', 'core.sparseCheckout', 'core.sparseCheckoutCone')
+      return fauxAssistantMessage(fauxToolCall('write_commit', {}), { stopReason: 'toolUse' })
+    },
+    fauxAssistantMessage('blocked'),
+  ])
+  const result = await f.call(id, 'write_commit')
+  expect(result?.role === 'toolResult' && result.isError).toBe(true)
+  const text = JSON.stringify(result)
+  expect(text).toContain('Workspace check failed: git worktree list:')
+  expect(text).toContain("bad boolean config value 'core.sparseCheckoutCone'")
+  expect(text).not.toContain('missing or unregistered')
   expect(f.writes).toBe(0)
 })
 
