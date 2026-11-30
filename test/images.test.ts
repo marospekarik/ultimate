@@ -42,14 +42,15 @@ it('serves tool-result images by URL in the view, ops and history, and the URL r
     const history = (await (
       await fetch(`${server.url}/api/conversations/${id}/history?before=${entry.id + 1}`)
     ).json()) as HistoryResponse
-    const content = (history.entries[0].model![0] as { content: Record<string, unknown>[] }).content
+    const content = (history.entries[0].model![0] as unknown as { content: { url?: string }[] })
+      .content
     expect(content[1]).toEqual({
       type: 'image',
       mimeType: 'image/png',
       url: `/api/conversations/${id}/entries/${entry.id}/images/0`,
     })
 
-    const image = await fetch(`${server.url}${content[2].url}`)
+    const image = await fetch(`${server.url}${content[2].url!}`)
     expect(image.status).toBe(200)
     expect(image.headers.get('content-type')).toBe('image/png')
     expect(image.headers.get('cache-control')).toBe('private, max-age=31536000, immutable')
