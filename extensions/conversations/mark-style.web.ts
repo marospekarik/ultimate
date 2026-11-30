@@ -46,11 +46,12 @@ const builtinTiles = {
 }
 const warned = new Set<string>()
 
+export const iconKey = (name: string) =>
+  name.replace(/(^|-)([a-z0-9])/g, (_, _dash: string, letter: string) => letter.toUpperCase())
+
 function iconOf<Icon>(icons: Readonly<Record<string, Icon>>, complete: boolean, name?: string) {
   if (!name) return icons.Bot
-  const key = name.replace(/(^|-)([a-z0-9])/g, (_, _dash: string, letter: string) =>
-    letter.toUpperCase(),
-  )
+  const key = iconKey(name)
   if (icons[key]) return icons[key]
   if (complete && !warned.has(name)) {
     warned.add(name)

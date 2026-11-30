@@ -13,7 +13,7 @@ import {
   featureHue,
   featureTagClass,
 } from '../../lib/conversation-ref.web.ts'
-import { agentMark, agentTitle } from './mark-style.web.ts'
+import { agentMark, agentTitle, iconKey } from './mark-style.web.ts'
 import { MarksDoc, OverviewDoc } from './refs.ts'
 
 /** A working conversation's phase `word` and whether it is only `waiting` on its subagents. */
@@ -78,8 +78,9 @@ const presenceClass: Record<Presence, string> = {
 }
 
 const tileIcons = { Bot, Brain, GitMerge, ScrollText }
-const lucide = { promise: undefined as Promise<{ [name: string]: typeof Bot }> | undefined }
-const loadLucide = () => (lucide.promise ??= import('@lucide/solid').then((module) => module.icons))
+const lucideIcons = import.meta.glob<{ default: typeof Bot }>(
+  '../../node_modules/@lucide/solid/dist/esm/icons/*.mjs',
+)
 
 /** The standing agent's mark, at transcript size by default, with an optional presence dot. */
 export function AgentMark(props: {
@@ -88,20 +89,26 @@ export function AgentMark(props: {
   presence?: Presence
 }) {
   const marks = useDocOf(() => ROOT, MarksDoc)
-  const [customIcons, setCustomIcons] = createSignal<{ [name: string]: typeof Bot } | undefined>()
-  const custom = () => marks()?.[props.name]?.icon
+  const [custom, setCustom] = createSignal<{ name: string; Icon?: typeof Bot }>()
+  const wanted = () => marks()?.[props.name]?.icon
   createEffect(
     () => {
-      const name = custom()
-      return name !== undefined && !(name in tileIcons)
+      const name = wanted()
+      return name !== undefined && !(iconKey(name) in tileIcons) ? name : undefined
     },
-    (needsLucide) => {
-      if (needsLucide) void loadLucide().then(setCustomIcons)
+    (name) => {
+      if (!name) return
+      const load = lucideIcons[`../../node_modules/@lucide/solid/dist/esm/icons/${name}.mjs`]
+      void (load ? load().then((module) => module.default) : Promise.resolve(undefined)).then(
+        (Icon) => setCustom({ name, Icon }),
+      )
     },
   )
   const tile = createMemo(() => {
-    const loaded = customIcons()
-    return agentMark(props.name, marks(), loaded ?? tileIcons, loaded !== undefined)
+    const name = wanted()
+    const loaded = custom()?.name === name ? custom() : undefined
+    const icons = loaded?.Icon && name ? { ...tileIcons, [iconKey(name)]: loaded.Icon } : tileIcons
+    return agentMark(props.name, marks(), icons, loaded !== undefined)
   })
   const Icon = dynamic(() => tile().Icon)
   return (
