@@ -27,7 +27,7 @@ import { App } from '../../web/src/app/App.solid.tsx'
 import { ReportedErrorCard } from '../../web/src/app/error-stack.solid.tsx'
 import { PageBoundary } from '../../web/src/app/page-failure.solid.tsx'
 import { CommandPalette } from '../../web/src/app/palette.solid.tsx'
-import { Panels } from '../../web/src/app/shell.solid.tsx'
+import { Panels, StatusLine } from '../../web/src/app/shell.solid.tsx'
 import { registry, store, uiState } from '../../web/src/sdk/client.ts'
 import { RenderedPoint } from '../../web/src/sdk/contribution.solid.tsx'
 import { definePoint, ErrorReport, provide } from '../../web/src/sdk/types.ts'
@@ -264,6 +264,7 @@ it('shows a reload card instead of halting when core page code throws', async ()
   setBroken(true)
   flush()
   await settle()
+  await settle()
   expect(container.textContent).toContain('The page stopped updating')
   expect(container.textContent).toContain('core broke')
   expect(reported).toHaveBeenCalledWith(expect.objectContaining({ message: 'core broke' }))
@@ -271,4 +272,43 @@ it('shows a reload card instead of halting when core page code throws', async ()
   flush()
   expect(container.querySelector('output')?.textContent).toBe('1')
   expect(agent.snapshot().some((entry) => entry.label === 'Reload page')).toBe(true)
+})
+
+it('hides a status item the user unticks, but keeps a hidden item that fails', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  await registry.setLoaders({
+    'extensions/chip/web.solid.tsx': async () => ({
+      default: { slots: { 'statusline.right': [() => <span>chip</span>] } },
+    }),
+    'extensions/broken/web.solid.tsx': async () => ({
+      default: {
+        slots: {
+          'statusline.right': [
+            () => {
+              throw new Error('broken chip')
+            },
+          ],
+        },
+      },
+    }),
+  })
+  uiState.set('statusline.hidden', ['broken'])
+  const container = renderSolid(() => <StatusLine />)
+  flush()
+  await settle()
+  const item = (name: string) => container.querySelector(`[data-slot-item="${name}"]`)!
+  expect(item('chip').className).toBe('contents')
+  const cog = agent.snapshot().find((entry) => entry.label === 'Choose status items')!
+  await agent.act({ steps: [{ ref: cog.ref, action: 'setOpen', args: [true] }] })
+  flush()
+  const box = agent.snapshot().find((entry) => entry.label === 'Show chip')!
+  const result = await agent.act({ steps: [{ ref: box.ref, action: 'setChecked', args: [false] }] })
+  expect(result.ok).toBe(true)
+  flush()
+  expect(uiState.snapshot()['statusline.hidden']).toEqual(['broken', 'chip'])
+  expect(item('chip').className).toBe('hidden has-[[data-extension-error]]:contents')
+  expect(item('broken').className).toBe(item('chip').className)
+  expect(item('broken').querySelector('[data-extension-error="broken"]')).not.toBeNull()
+  uiState.delete('statusline.hidden')
+  container.remove()
 })
