@@ -2,11 +2,11 @@ import type { ConversationId, EntryId, EntryRecord } from '@earendil-works/pi-du
 import { createMemo, Errored, For, Loading, onCleanup, Show } from 'solid-js'
 import { ToolImage } from '@/components/ai/tool.solid.tsx'
 import { api, useTranscript } from '@/sdk/solid'
-import { imagesOf } from '../../lib/entries.shared.ts'
+import { shownImagesOf, type ShownImage } from '../../lib/entries.shared.ts'
 import { offsetEntryId } from '../../lib/ids.shared.ts'
 
 export function InputImages(props: { entry: EntryRecord }) {
-  return <Thumbnails images={imagesOf(props.entry)} />
+  return <Thumbnails images={shownImagesOf(props.entry)} />
 }
 
 export function MessageImages(props: { conversation: ConversationId; entry: EntryId }) {
@@ -28,13 +28,13 @@ export function MessageImages(props: { conversation: ConversationId; entry: Entr
   return (
     <Errored fallback={null}>
       <Loading fallback={null} on={[props.conversation, props.entry]}>
-        <Thumbnails images={imagesOf(entry())} />
+        <Thumbnails images={shownImagesOf(entry())} />
       </Loading>
     </Errored>
   )
 }
 
-function Thumbnails(props: { images: readonly { data: string; mimeType: string }[] }) {
+function Thumbnails(props: { images: readonly ShownImage[] }) {
   return (
     <Show when={props.images.length}>
       <div class="flex flex-wrap gap-2 border-t border-border/60 px-3 py-2">
