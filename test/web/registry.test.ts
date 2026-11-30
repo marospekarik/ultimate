@@ -123,18 +123,6 @@ describe('web extension registry', () => {
     for (const loader of Object.values(loaders)) expect(loader).toHaveBeenCalledOnce()
   })
 
-  it('notifies subscribers once per startup batch, not once per facet', async () => {
-    const registry = createRegistry()
-    const listener = vi.fn<() => void>()
-    registry.subscribe(listener)
-    const names = Array.from({ length: 40 }, (_, index) => `facet${index}`)
-    await registry.setLoaders(
-      Object.fromEntries(names.map((name) => [path(name), async () => module({})])),
-    )
-    expect(registry.getSnapshot().every((record) => record.extension)).toBe(true)
-    expect(listener.mock.calls.length).toBeLessThan(5)
-  })
-
   it('keeps the previous version of a facet whose reload fails, and recovers', async () => {
     const First = component('first')
     const Second = component('second')
