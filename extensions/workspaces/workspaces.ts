@@ -38,7 +38,9 @@ import {
   landerPath,
   log,
 } from './lander.ts'
+import { copyJson } from '@earendil-works/chord/json'
 import type {
+  QueueEntry,
   LandResult,
   SubmitResult,
   WorkspaceIndex,
@@ -216,7 +218,7 @@ export function workspaces(host: Host) {
     'workspaces.disk',
     (): { last?: WorkspaceDisk; running?: Promise<WorkspaceDisk> } => ({}),
   )
-  const Lander = createLander(host, Workspaces, serializeSourceWrites, {
+  const { Lander, PullRequestWait } = createLander(host, Workspaces, serializeSourceWrites, {
     starter: async (id, context) => host.want(Branches)?.starter(id, context),
     working: async (tx, id) => (await host.want(Branches)?.working(tx, id)) ?? false,
     conclude: async (tx, id) =>
@@ -1034,6 +1036,7 @@ export function workspaces(host: Host) {
   return {
     Preparation,
     Lander,
+    PullRequestWait,
     resume,
     standLander,
     started: tasksStartedByThisModule,
@@ -1047,6 +1050,29 @@ export function workspaces(host: Host) {
     release,
     settleLanded,
     sweep,
+    async openPullRequests(tx: Tx) {
+      const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+      return copyJson(index.queue.filter((item) => item.state === 'pr')) as QueueEntry[]
+    },
+    async carryPullRequests(tx: Tx, entries: QueueEntry[], chapter: string, to: ConversationId) {
+      const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+      for (const entry of entries)
+        if (!index.queue.some((item) => item.id === entry.id))
+          index.queue.push({
+            ...entry,
+            subject: {
+              ...entry.subject,
+              title: entry.subject?.title ?? `#${entry.conversationId}`,
+            },
+            carried: { chapter: entry.carried?.chapter ?? chapter, to },
+          })
+      for (const source of new Set(entries.map((entry) => entry.source)))
+        if (
+          index.landerConversations[source] !== undefined &&
+          (await landerIdle(tx, index, source))
+        )
+          await startIdleLander(tx, index, source)
+    },
     async create(tx: Tx, id: ConversationId, cwd: string) {
       if (
         !host.extensions().some((extension) => extension.name === 'workspaces' && extension.enabled)

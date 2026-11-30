@@ -36,7 +36,11 @@ export type QueueEntry = {
   steps: LanderStep[]
   landed?: Landed
   pr?: PullRequest
+  carried?: CarriedPullRequest
 }
+type ChapterOfTheBranch = string
+type OutcomeRecipient = ConversationId
+export type CarriedPullRequest = { chapter: ChapterOfTheBranch; to: OutcomeRecipient }
 export type PullRequest = { number: number; url: string; head: string }
 export type Landed = {
   sha: string

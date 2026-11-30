@@ -46,6 +46,13 @@ export type WorkspaceService = {
   pendingLandingCards(tx: Tx): Promise<string[]>
   /** The remote the lander pushes the target branch to, from the user's `landers` settings; undefined when none or in a preview. */
   pushRemote(): Promise<string | undefined>
+  /** In `tx`, the lander's open pull requests (queue entries in state `pr`), detached, for a new chapter to carry. */
+  openPullRequests: Implementation['openPullRequests']
+  /**
+   * In `tx`, queue open pull requests read from chapter `chapter` and keep polling them here; their outcome goes to
+   * `to` as an input, since their branches stay in that chapter. Entries already queued are skipped.
+   */
+  carryPullRequests: Implementation['carryPullRequests']
   /** Make the project folder a Git repository with a first commit, so worktrees and landing work. */
   setupGit(): Promise<void>
 }

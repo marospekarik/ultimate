@@ -196,7 +196,7 @@ export default function workspaceExtension(host: ExtensionHost) {
   })
   return defineExtension({
     name: 'workspaces',
-    tasks: [service.Preparation, service.Lander],
+    tasks: [service.Preparation, service.Lander, service.PullRequestWait],
     hooks: [
       hook(ToolTask, {
         beforeTool: async (call, api, caller) => {

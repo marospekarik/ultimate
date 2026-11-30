@@ -180,6 +180,9 @@ pull request instead of a push to the target. The lander merges the submission i
 the checks, pushes the conversation's own branch (`--force-with-lease` only after a rejected resubmit) to `pr.remote`
 and opens a pull request with `gh` (`gh auth status` runs first), reusing an open one. The queue entry stays in state
 `pr` and the submit card shows a `PR #N open` chip. While nothing waits to land, the lander polls each `pr` entry with
-`gh pr view` every five minutes: a merged PR fast-forwards local target when it is an ancestor of the remote base and
+`gh pr view` every five minutes, waiting between polls as a background `workspaces.pr-wait` task so open PRs never
+count as busy work (Fall asleep and chapter switches go through). A new chapter's seed carries the open `pr` entries
+(`openPullRequests`, `carryPullRequests`): its lander keeps polling them, and as their branches stay in the old chapter,
+the outcome goes to the new chapter's @ultimate as an input. Every poll: a merged PR fast-forwards local target when it is an ancestor of the remote base and
 lands the submission; a PR closed unmerged fails it and wakes the submitter. All `gh` calls go through the resource
 `workspaces.gh`, which tests replace.

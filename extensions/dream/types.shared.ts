@@ -4,6 +4,7 @@ import type { MemoryItem } from '../lineage/refs.ts'
 import type { Todo } from '../todos/refs.ts'
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
 import type { CreateArgs, Schedule } from '../automations/refs.ts'
+import type { QueueEntry } from '../workspaces/types.ts'
 
 export type Seed = {
   from: { name: string; number: number }
@@ -36,12 +37,14 @@ export type Seed = {
     model?: { provider: string; modelId: string }
     thinking?: ModelThinkingLevel
   }[]
+  pullRequests?: QueueEntry[]
   counts: {
     memories: number
     todos: number
     questions: number
     automations: number
     scripts: number
+    pullRequests?: number
   }
   builtIn?: BuiltInSeed | null
   builtInPause?: BuiltInSeed | null

@@ -1,4 +1,4 @@
-import type { Tx, ConversationId } from '@earendil-works/pi-durable'
+import type { Tx, ConversationId, EntryId } from '@earendil-works/pi-durable'
 import { basename, join } from 'node:path'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
@@ -18,6 +18,8 @@ import { Standing, SubagentsApi } from '../../subagents/api.ts'
 import automations, { actions as automationActions, Automations } from '../../automations/server.ts'
 import type { Automation } from '../../automations/types.shared.ts'
 import type { Seed } from '../types.shared.ts'
+import type { QueueEntry } from '../../workspaces/types.ts'
+import { WorkspacesApi } from '../../workspaces/api.ts'
 import dream, { Next } from '../server.ts'
 import { applySeed, buildSeed, SeedState, writeSeed } from '../seed.ts'
 import { CloudApi } from '../../cloud/api.ts'
@@ -47,6 +49,8 @@ async function fixture({ todos = true } = {}) {
   let opened: OpenHost
   const lifecycle = openers()
   let scripts: (Seed['scripts'][number] & { enabled: boolean })[] = []
+  let openPullRequests: QueueEntry[] = []
+  const carriedPullRequests: unknown[][] = []
   const services = apis()
   const tokens = [...lineageDocs, Messages, Next]
   const resources = new Map<string, unknown>()
@@ -136,6 +140,16 @@ async function fixture({ todos = true } = {}) {
     scripts: (items: (Seed['scripts'][number] & { enabled: boolean })[]) => {
       scripts = items
     },
+    pullRequests: (items: QueueEntry[]) => {
+      openPullRequests = items
+      services.implement(WorkspacesApi, {
+        openPullRequests: async () => openPullRequests,
+        carryPullRequests: async (_tx: Tx, ...args: unknown[]) => {
+          carriedPullRequests.push(args)
+        },
+      } as never)
+    },
+    carriedPullRequests,
     cloud: (service: CloudService | undefined) => {
       if (service) services.implement(CloudApi, service)
       else services.provided.delete(CloudApi.name)
@@ -587,4 +601,32 @@ it('merges root memories by updated, maps automation options, and rejects duplic
     records.A2 = { ...records.A1, id: 'A2' }
   }, context)
   await expect(buildSeed(f.host, PREPARED)).rejects.toThrow('unique automation names: Review')
+})
+
+// Regression: open pull requests waited in the old chapter's lander queue, so a new chapter never saw them merge.
+it("carries the lander's open pull requests into the new chapter, addressed to its @ultimate", async () => {
+  const f = await fixture()
+  await f.source()
+  const pr = {
+    id: '832-6e60fa7-x',
+    conversationId: 832 as ConversationId,
+    source: '/project',
+    target: 'main',
+    tip: '6e60fa7',
+    at: 1 as EntryId,
+    divergence: 'None',
+    state: 'pr' as const,
+    steps: [],
+    pr: { number: 4, url: 'https://github.com/example/my-app/pull/4', head: 'ultimate/x-832' },
+  }
+  f.pullRequests([pr])
+  const seed = await buildSeed(f.host, PREPARED)
+  expect(seed.pullRequests).toEqual([pr])
+  expect(seed.counts.pullRequests).toBe(1)
+  await writeSeed(join(f.home, 'chapters', 'fresh-roots'), seed)
+  await f.close()
+  await prepareChapterRequest(f.home, 'fresh-roots')()
+  await f.open()
+  const ultimate = (await f.harness.snapshot(Standing, ROOT_CONVERSATION_ID, context))!.ultimate
+  expect(f.carriedPullRequests).toEqual([[[pr], 'the-beginning', ultimate]])
 })

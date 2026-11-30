@@ -54,6 +54,7 @@ const nouns: Record<keyof Seed['counts'], [string, string]> = {
   questions: ['question', 'questions'],
   automations: ['automation', 'automations'],
   scripts: ['script', 'scripts'],
+  pullRequests: ['open pull request', 'open pull requests'],
 }
 
 export function MorningCard(props: { entry: EntryRecord }) {
@@ -105,7 +106,7 @@ function Morning(props: { data: ChapterEntry; at?: number }) {
 function Carried(props: { counts: Seed['counts'] }) {
   const parts = () =>
     (Object.keys(nouns) as (keyof Seed['counts'])[])
-      .filter((kind) => props.counts[kind] > 0)
+      .filter((kind) => (props.counts[kind] ?? 0) > 0)
       .map((kind) => `${props.counts[kind]} ${nouns[kind][props.counts[kind] === 1 ? 0 : 1]}`)
       .join(' · ')
   return (
