@@ -160,7 +160,33 @@ export function restoreDraft(draft: DraftStore, text: string) {
   })
 }
 
+const unsaved = new Set<DraftStore>()
+let saveFrame = 0
+
+export function saveDrafts() {
+  cancelAnimationFrame(saveFrame)
+  saveFrame = 0
+  for (const draft of unsaved) {
+    unsaved.delete(draft)
+    const { text } = draft.get()
+    if (!draft.key) continue
+    if (!text) localStorage.removeItem(draft.key)
+    else
+      try {
+        localStorage.setItem(draft.key, text)
+      } catch {
+        draft.set({ error: 'Browser storage is full: this draft is kept only until reload' })
+      }
+  }
+}
+
+addEventListener('pagehide', saveDrafts)
+addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveDrafts()
+})
+
 export function storedText(draft: DraftStore) {
+  saveDrafts()
   return draft.key ? (localStorage.getItem(draft.key) ?? '') : draft.get().text
 }
 
@@ -172,13 +198,8 @@ export function getDraft(id: number | string | undefined) {
 export function setDraftText(draft: DraftStore, text: string) {
   const accepted = draft.set({ text, revision: draft.get().revision + 1 })
   if (!draft.key) return accepted
-  if (!text) localStorage.removeItem(draft.key)
-  else
-    try {
-      localStorage.setItem(draft.key, text)
-    } catch {
-      draft.set({ error: 'Browser storage is full: this draft is kept only until reload' })
-    }
+  unsaved.add(draft)
+  saveFrame ||= requestAnimationFrame(saveDrafts)
   return accepted
 }
 
@@ -218,6 +239,7 @@ export function composerDraft(id: number | string) {
       if (draft.get().sending) return undefined
       draft.set({ sending: true })
       return (sent?: 'all' | 'attachments') => {
+        saveDrafts()
         if (sent === 'all' && draft.get().text === text) {
           if (draft.key && localStorage.getItem(draft.key) === text)
             localStorage.removeItem(draft.key)
@@ -236,6 +258,7 @@ export function composerDraft(id: number | string) {
 }
 
 export function clearDraft(draft: DraftStore, snapshot: { text: string; revision: number }) {
+  saveDrafts()
   const stored = draft.key ? (localStorage.getItem(draft.key) ?? '') : ''
   const editedAfterSubmission = draft.get().revision !== snapshot.revision
   if (editedAfterSubmission) return

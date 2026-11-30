@@ -52,7 +52,7 @@ vi.mock('../../web/src/sdk/client.ts', async () => {
   }
 })
 
-import { fillComposer, getDraft } from '../../web/src/app/drafts.ts'
+import { fillComposer, getDraft, setDraftText } from '../../web/src/app/drafts.ts'
 import { Composer } from '../../web/src/app/composer.solid.tsx'
 import { Dock, StatusLine } from '../../web/src/app/shell.solid.tsx'
 import { registry, store, uiState } from '../../web/src/sdk/client.ts'
@@ -470,6 +470,18 @@ it('passes the core row to an inbox renderer', async () => {
   await registry.setLoaders({})
 })
 
+it('writes a typed draft to storage once per frame and on pagehide, not per keystroke', async () => {
+  const draft = getDraft('burst')
+  const write = vi.spyOn(Storage.prototype, 'setItem')
+  for (const text of ['a', 'ab', 'abc']) setDraftText(draft, text)
+  expect(draft.get().text).toBe('abc')
+  expect(write).not.toHaveBeenCalled()
+  dispatchEvent(new Event('pagehide'))
+  expect(write).toHaveBeenCalledTimes(1)
+  expect(localStorage.getItem('ultimate.draft.burst')).toBe('abc')
+  write.mockRestore()
+})
+
 it('keeps a typed draft per conversation across a switch', async () => {
   await show(9)
   const container = renderSolid(() => <Composer />)
@@ -629,6 +641,7 @@ it('a transcript that arrives after the box switched drafts lands in the draft i
   setKey('dictated-b')
   flush()
   later!('late words')
+  dispatchEvent(new Event('pagehide'))
   expect(getDraft('dictated-a').get().text).toBe('late words')
   expect(getDraft('dictated-b').get().text).toBe('')
   await registry.setLoaders({})

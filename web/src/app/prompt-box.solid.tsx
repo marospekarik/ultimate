@@ -37,6 +37,7 @@ import {
   getDraft,
   insertIntoDraft,
   setDraftText,
+  saveDrafts,
   storedText,
 } from './drafts.ts'
 import type { Draft, DraftStore } from './drafts.ts'
@@ -194,6 +195,7 @@ export function PromptBox(props: PromptBoxProps) {
       if (current.get().images === submitted.images) current.set({ images: [] })
       if (current.get().files === submitted.files) current.set({ files: [] })
     } catch (failure) {
+      saveDrafts()
       if (current.key && current.get().revision === submitted.revision)
         current.set({ text: localStorage.getItem(current.key) ?? '' })
       setError(errorMessage(failure))

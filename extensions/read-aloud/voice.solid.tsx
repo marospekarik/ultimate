@@ -86,16 +86,14 @@ export const speech = createRoot(() => {
     },
   })
   createEffect(provider, () => player.switched())
-  for (const type of ['pointerdown', 'pointerup', 'keydown'] as const)
-    addEventListener(
-      type,
-      () => {
-        openai.unlock?.()
-        gemini.unlock?.()
-        system.unlock?.()
-      },
-      { capture: true },
-    )
+  const gestures = ['pointerdown', 'pointerup', 'keydown'] as const
+  const unlockOnGesture = () => {
+    const engines = [openai, gemini, system]
+    for (const engine of engines) engine.unlock?.()
+    if (engines.every((engine) => engine.unlocked?.() ?? true))
+      for (const type of gestures) removeEventListener(type, unlockOnGesture, { capture: true })
+  }
+  for (const type of gestures) addEventListener(type, unlockOnGesture, { capture: true })
   return {
     ...player,
     load(

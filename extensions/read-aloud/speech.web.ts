@@ -91,6 +91,7 @@ export type SpeechEngine = {
   say: (text: string, rate: number, events: SpeechEvents) => void
   prefetch?: (text: string) => void
   unlock?: () => void
+  unlocked?: () => boolean
   halt: () => void
   reset: () => void
 }
@@ -148,6 +149,7 @@ export function systemVoice(): SpeechEngine {
         error: (code) => (code === 'not-allowed' ? events.blocked() : events.end()),
       })
     },
+    unlocked: () => primed,
     unlock() {
       const synth = globalThis.speechSynthesis
       if (primed || !synth || synth.speaking) return
@@ -311,6 +313,7 @@ export function fetchedVoice(options: {
       inProcess('a sentence plays only on this open page', play(text, rate, events, turn))
     },
     prefetch: (text) => void request(text),
+    unlocked: () => unlocked,
     unlock() {
       if (unlocked || clipEvents.ended) return
       audio.src = SILENCE
