@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
@@ -319,6 +320,7 @@ async function serveOAuth() {
   let base = ''
   const issued = { codes: 0, exchanges: 0, refreshes: 0, token: '' }
   const held = { path: '', waiting: [] as (() => void)[] }
+  const challenges = new Map<string, string>()
   const server = createServer((request, response) => {
     if (new URL(request.url!, base).pathname === held.path) {
       held.waiting.push(() => answer(request, response))
@@ -354,6 +356,7 @@ async function serveOAuth() {
     if (url.pathname === '/authorize') {
       const back = new URL(url.searchParams.get('redirect_uri')!)
       back.searchParams.set('code', `code-${++issued.codes}`)
+      challenges.set(`code-${issued.codes}`, url.searchParams.get('code_challenge')!)
       back.searchParams.set('state', url.searchParams.get('state')!)
       response.writeHead(302, { location: back.href }).end()
       return
@@ -364,7 +367,17 @@ async function serveOAuth() {
       if (url.pathname === '/token') {
         const form = new URLSearchParams(text)
         if (form.get('grant_type') === 'refresh_token') issued.refreshes++
-        else issued.exchanges++
+        else {
+          issued.exchanges++
+          const verifier = createHash('sha256')
+            .update(form.get('code_verifier')!)
+            .digest('base64url')
+          if (verifier !== challenges.get(form.get('code')!)) {
+            response.writeHead(400, { 'content-type': 'application/json' })
+            response.end('{"error":"invalid_grant"}')
+            return
+          }
+        }
         issued.token = `access-${issued.codes}-${issued.refreshes}`
         json({
           access_token: issued.token,
@@ -491,21 +504,19 @@ it('keeps one sign-in per server when sign-ins start together, complete twice or
   const older = signIn()
   await until(() => held.waiting.length === 1)
   const newer = signIn()
-  await until(() => held.waiting.length === 2)
   held.path = ''
-  held.waiting[1]()
-  const { url: authorize } = await newer
   held.waiting[0]()
   await expect(older).rejects.toThrow('replaced')
+  const { url: authorize } = await newer
   expect(status().signingIn).toBe(true)
 
   held.path = '/token'
   const redirect = (await fetch(authorize, { redirect: 'manual' })).headers.get('location')!
   const loopback = fetch(redirect)
-  await until(() => held.waiting.length === 3)
+  await until(() => held.waiting.length === 2)
   const pasted = actions.completeSignIn({ name: 'board', redirectUrl: redirect }, context)
   held.path = ''
-  held.waiting[2]()
+  held.waiting[1]()
   await Promise.all([loopback, pasted])
   expect(issued.exchanges).toBe(1)
   await until(() => status().state === 'connected')

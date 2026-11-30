@@ -23,7 +23,7 @@ import type {
 } from '@earendil-works/pi-mcp/oauth'
 import { readJson, writeJson } from '../../lib/json-file.ts'
 import { acquireLock } from '../../lib/lock.ts'
-import { inProcess, sqliteCode } from '../../lib/errors.shared.ts'
+import { inProcess, settled, sqliteCode } from '../../lib/errors.shared.ts'
 
 // Pi upstream: @earendil-works/pi-coding-agent@1.7.0 src/extensions/mcp/oauth.ts — pi's Client ID Metadata Documents on pi.dev (PI_CLIENT_METADATA_DOCUMENTS and isClientMetadataDocumentCallback), not exported. They list loopback redirect URIs on /callback, any port. Drop when pi-mcp exports pi's client identity.
 const PI_CLIENT_DOCUMENTS: McpClientMetadataDocuments = {
@@ -110,6 +110,7 @@ type Pending = {
 export function signIns(onSignedIn: (name: string) => Promise<void>) {
   const pending = new Map<string, Pending>()
   const latestStart = new Map<string, object>()
+  const starting = new Map<string, Promise<unknown>>()
   let closed = false
 
   async function drop(name: string) {
@@ -150,55 +151,16 @@ export function signIns(onSignedIn: (name: string) => Promise<void>) {
       const attempt = {}
       latestStart.set(name, attempt)
       const superseded = () => closed || latestStart.get(name) !== attempt
-      await drop(name)
-      const loopback = await listenForLoopbackSignIn({
-        serverUrl,
-        store,
-        settings: SETTINGS,
-        clientMetadataDocuments: PI_CLIENT_DOCUMENTS,
+      const run = settled(starting.get(name) ?? Promise.resolve()).then(async () => {
+        if (superseded()) throw new Error(`The sign-in to ${name} was replaced`)
+        return begin(name, serverUrl, store, challenge, superseded)
       })
-      const options = {
-        ...CLIENT,
-        settings: SETTINGS,
-        serverUrl,
-        store,
-        redirectUrl: loopback.redirectUrl,
-        challenge,
-      }
-      let started
+      starting.set(name, run)
       try {
-        started = await startMcpSignIn(options)
-      } catch (error) {
-        await loopback.callback.close()
-        throw error
+        return await run
+      } finally {
+        if (starting.get(name) === run) starting.delete(name)
       }
-      if (started.kind === 'authorized' || superseded()) {
-        await loopback.callback.close()
-        if (started.kind === 'redirect') throw new Error(`The sign-in to ${name} was replaced`)
-        await onSignedIn(name)
-        return {}
-      }
-      const sign: Pending = {
-        options,
-        authorization: started,
-        loopback,
-        stop: new AbortController(),
-      }
-      pending.set(name, sign)
-      inProcess(
-        'a sign-in waits in this process; after a restart the user starts it again',
-        waitForLoopbackSignIn({
-          callback: loopback.callback,
-          authorization: started,
-          signal: sign.stop.signal,
-        })
-          .then((response) => finish(name, sign, response))
-          .catch((error: unknown) => {
-            if (error instanceof McpSignInCancelledError || pending.get(name) !== sign) return
-            console.warn(`MCP ${name}: the sign-in callback failed (${(error as Error).name})`)
-          }),
-      )
-      return { url: started.authorizationUrl }
     },
     async complete(name: string, redirectUrl: string) {
       const sign = pending.get(name)
@@ -210,5 +172,63 @@ export function signIns(onSignedIn: (name: string) => Promise<void>) {
       closed = true
       return Promise.all([...pending.keys()].map(drop))
     },
+  }
+
+  async function begin(
+    name: string,
+    serverUrl: string,
+    store: McpOAuthServerStore,
+    challenge: OAuthChallenge | undefined,
+    superseded: () => boolean,
+  ): Promise<{ url?: string }> {
+    await drop(name)
+    const loopback = await listenForLoopbackSignIn({
+      serverUrl,
+      store,
+      settings: SETTINGS,
+      clientMetadataDocuments: PI_CLIENT_DOCUMENTS,
+    })
+    const options = {
+      ...CLIENT,
+      settings: SETTINGS,
+      serverUrl,
+      store,
+      redirectUrl: loopback.redirectUrl,
+      challenge,
+    }
+    let started
+    try {
+      started = await startMcpSignIn(options)
+    } catch (error) {
+      await loopback.callback.close()
+      throw error
+    }
+    if (started.kind === 'authorized' || superseded()) {
+      await loopback.callback.close()
+      if (started.kind === 'redirect') throw new Error(`The sign-in to ${name} was replaced`)
+      await onSignedIn(name)
+      return {}
+    }
+    const sign: Pending = {
+      options,
+      authorization: started,
+      loopback,
+      stop: new AbortController(),
+    }
+    pending.set(name, sign)
+    inProcess(
+      'a sign-in waits in this process; after a restart the user starts it again',
+      waitForLoopbackSignIn({
+        callback: loopback.callback,
+        authorization: started,
+        signal: sign.stop.signal,
+      })
+        .then((response) => finish(name, sign, response))
+        .catch((error: unknown) => {
+          if (error instanceof McpSignInCancelledError || pending.get(name) !== sign) return
+          console.warn(`MCP ${name}: the sign-in callback failed (${(error as Error).name})`)
+        }),
+    )
+    return { url: started.authorizationUrl }
   }
 }
