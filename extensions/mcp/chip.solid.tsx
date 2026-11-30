@@ -1,6 +1,8 @@
 import { LoaderCircle, Pin, Plug, RefreshCw } from '@lucide/solid'
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
+import { Form } from '@/components/ui/form.solid.tsx'
+import { Input } from '@/components/ui/input.solid.tsx'
 import { Popover, PopoverContent } from '@/components/ui/popover.solid.tsx'
 import { Toggle } from '@/components/ui/toggle.solid.tsx'
 import { StatusPopoverTrigger } from '@/components/ui/status-trigger.solid.tsx'
@@ -17,11 +19,18 @@ import {
   useNow,
   writingAs,
 } from '@/sdk/solid'
-import { ChooseAction, ReconnectAction, StatusAction } from './refs.ts'
+import {
+  ChooseAction,
+  CompleteSignInAction,
+  ReconnectAction,
+  SignInAction,
+  SignOutAction,
+  StatusAction,
+} from './refs.ts'
 import type { McpServerStatus } from './refs.ts'
 
 const settling = (servers: McpServerStatus[] | undefined) => {
-  if (servers?.some((server) => server.state === 'connecting')) return 2_000
+  if (servers?.some((server) => server.state === 'connecting' || server.signingIn)) return 2_000
   const retryAt = Math.min(...(servers ?? []).map((server) => server.retryAt ?? Infinity))
   return Math.min(60_000, Math.max(2_000, retryAt - Date.now() + 500))
 }
@@ -40,7 +49,80 @@ const tone = {
   connected: 'bg-success',
   connecting: 'bg-muted-foreground/50',
   failed: 'bg-error',
+  'needs-sign-in': 'bg-warning',
   off: 'border border-muted-foreground/60',
+}
+
+const smallButton =
+  'rounded-sm border border-border px-1.5 py-0.5 text-[11px] font-normal text-foreground/90 transition-colors hover:bg-accent'
+
+function SignIn(props: {
+  server: McpServerStatus
+  run: (work: () => Promise<unknown>) => Promise<void>
+}) {
+  let pasted: HTMLInputElement | undefined
+  const signIn = () => {
+    const name = props.server.name
+    const tab = window.open('', '_blank')
+    return props.run(async () => {
+      try {
+        const { url } = await api.action(SignInAction, { name }, { conversationId: ROOT })
+        if (tab && url) {
+          tab.opener = null
+          tab.location.href = url
+        } else tab?.close()
+      } catch (failure) {
+        tab?.close()
+        throw failure
+      }
+    })
+  }
+  const complete = () => {
+    const name = props.server.name
+    const redirectUrl = pasted?.value.trim() ?? ''
+    return props.run(() =>
+      api.action(CompleteSignInAction, { name, redirectUrl }, { conversationId: ROOT }),
+    )
+  }
+  return (
+    <div class="mt-1 flex flex-col gap-1 pl-3.5">
+      <Show when={props.server.state === 'needs-sign-in' || props.server.signingIn}>
+        <Button class={cn(smallButton, 'self-start')} onClick={signIn} size={null} variant={null}>
+          {props.server.signingIn ? 'Sign in again' : 'Sign in'}
+        </Button>
+      </Show>
+      <Show when={props.server.signingIn}>
+        <p class="text-[11px] leading-snug text-muted-foreground">
+          On another device, the sign-in ends on a page that does not load: paste its address here.
+        </p>
+        <Form class="flex items-center gap-1">
+          <Input
+            aria-label={`Redirect URL for ${props.server.name}`}
+            placeholder="http://127.0.0.1:…/callback?code=…"
+            ref={(element) => {
+              pasted = element
+            }}
+          />
+          <Button class={smallButton} onClick={complete} size={null} type="submit" variant={null}>
+            Finish
+          </Button>
+        </Form>
+      </Show>
+      <Show when={props.server.signedIn}>
+        <Button
+          class={cn(smallButton, 'self-start text-muted-foreground')}
+          onClick={() => {
+            const name = props.server.name
+            return props.run(() => api.action(SignOutAction, { name }, { conversationId: ROOT }))
+          }}
+          size={null}
+          variant={null}
+        >
+          Sign out
+        </Button>
+      </Show>
+    </div>
+  )
 }
 
 function Row(props: { server: McpServerStatus; refresh: () => void }) {
@@ -93,7 +175,9 @@ function Row(props: { server: McpServerStatus; refresh: () => void }) {
         <span class="ml-auto shrink-0 text-[11px] text-muted-foreground">
           {props.server.state === 'connected'
             ? `${props.server.tools} ${props.server.tools === 1 ? 'tool' : 'tools'}`
-            : props.server.state}
+            : props.server.state === 'needs-sign-in'
+              ? 'sign in'
+              : props.server.state}
         </span>
         <Show when={!off()}>
           <Toggle
@@ -141,10 +225,17 @@ function Row(props: { server: McpServerStatus; refresh: () => void }) {
           </Show>
         </p>
       </Show>
+      <Show
+        when={
+          props.server.state === 'needs-sign-in' || props.server.signingIn || props.server.signedIn
+        }
+      >
+        <SignIn run={run} server={props.server} />
+      </Show>
       <Show when={props.server.missing}>
         {(missing) => (
           <Button
-            class="mt-1 ml-3.5 rounded-sm border border-border px-1.5 py-0.5 text-[11px] font-normal text-foreground/90 transition-colors hover:bg-accent"
+            class={cn(smallButton, 'mt-1 ml-3.5')}
             onClick={() => events.emit('secrets:open', { name: missing() })}
             size={null}
             variant={null}

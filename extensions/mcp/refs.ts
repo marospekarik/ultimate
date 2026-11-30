@@ -1,4 +1,4 @@
-/** MCP in the browser: each configured server's connection state, and the action that connects one again. Browser-safe. */
+/** MCP in the browser: each configured server's connection state, and the actions that connect one again and sign in to one behind OAuth. Browser-safe. */
 import { actionRef } from '../../shared/extension-api.ts'
 
 /** One server from `mcpServers` in user or project settings, as the `mcp` tool sees it now. */
@@ -7,8 +7,15 @@ export type McpServerStatus = {
   /** Which settings file it comes from; a project entry replaces a user one of the same name. */
   source: 'user' | 'project'
   transport: 'stdio' | 'http'
-  /** `off`: switched off for this project in the user's `~/.ultimate/mcp.json`; agents here do not see it. */
-  state: 'connecting' | 'connected' | 'failed' | 'off'
+  /**
+   * `off`: switched off for this project in the user's `~/.ultimate/mcp.json`; agents here do not see it.
+   * `needs-sign-in`: an HTTP server answered 401 and no stored OAuth token works; it waits for `signIn`, without retries.
+   */
+  state: 'connecting' | 'connected' | 'failed' | 'off' | 'needs-sign-in'
+  /** Connected with an OAuth token stored by a sign-in; `signOut` deletes it. */
+  signedIn?: true
+  /** A sign-in started here waits for the browser's redirect or a pasted redirect URL. */
+  signingIn?: true
   /** It runs only in the projects the user listed for it. */
   only?: boolean
   /** How many tools it offers, once connected. */
@@ -29,3 +36,16 @@ export const ChooseAction = actionRef<{ name: string; enabled?: boolean; only?: 
   'mcp',
   'choose',
 )
+/**
+ * `{ name }` → `{ url }`: starts an OAuth sign-in to that HTTP server; open `url` in a browser. The redirect completes it
+ * when the browser runs on this machine; elsewhere pass the address the browser ended on to `completeSignIn`. Without
+ * `url`, stored tokens were refreshed and it connects again.
+ */
+export const SignInAction = actionRef<{ name: string }, { url?: string }>('mcp', 'signIn')
+/** `{ name, redirectUrl }` → every server's state, once the pending sign-in is completed with that redirect URL and the server connected or failed. */
+export const CompleteSignInAction = actionRef<
+  { name: string; redirectUrl: string },
+  McpServerStatus[]
+>('mcp', 'completeSignIn')
+/** `{ name }` → every server's state, after its stored OAuth tokens are deleted and it connected again. */
+export const SignOutAction = actionRef<{ name: string }, McpServerStatus[]>('mcp', 'signOut')

@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import mcp, { actions, secrets } from '../server.ts'
@@ -133,7 +133,7 @@ it('connects configured servers, lists and calls their tools, and isolates a fai
   await until(() => status().every((server) => server.state !== 'connecting'))
   expect(status()).toMatchObject([
     { name: 'echo', state: 'connected', tools: 2 },
-    { name: 'locked', state: 'failed' },
+    { name: 'locked', state: 'needs-sign-in' },
     { name: 'broken', state: 'failed', error: 'Invalid entry: needs a command or a url' },
   ])
   const run = (args: unknown) =>
@@ -159,7 +159,7 @@ it('connects configured servers, lists and calls their tools, and isolates a fai
   expect(initializes).toBe(connections)
   expect(await run({ server: 'locked', tool: 'echo' })).toMatchObject({
     isError: true,
-    output: [{ text: expect.stringContaining('MCP server locked is failed') }],
+    output: [{ text: expect.stringContaining('MCP server locked needs an OAuth sign-in') }],
   })
 })
 
@@ -309,4 +309,144 @@ it('leaves a server switched off for a project out of that project, with no mcp 
     servers: {},
   })
   expect(await readFile(join(home, '.ultimate/settings.json'), 'utf8')).toBe(settings)
+})
+
+/** An MCP server behind OAuth, with its own protected-resource and authorization-server metadata, an authorization
+ * endpoint that redirects back with a code at once, and a token endpoint that issues and refreshes tokens. */
+async function serveOAuth() {
+  let base = ''
+  const issued = { codes: 0, refreshes: 0, token: '' }
+  const server = createServer((request, response) => {
+    const url = new URL(request.url!, base)
+    const json = (value: unknown) =>
+      void response
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify(value))
+    const metadata: Record<string, unknown> = {
+      '/.well-known/oauth-protected-resource/mcp': {
+        resource: `${base}/mcp`,
+        authorization_servers: [base],
+      },
+      '/.well-known/oauth-authorization-server': {
+        issuer: base,
+        authorization_endpoint: `${base}/authorize`,
+        token_endpoint: `${base}/token`,
+        response_types_supported: ['code'],
+        code_challenge_methods_supported: ['S256'],
+        token_endpoint_auth_methods_supported: ['none'],
+        client_id_metadata_document_supported: true,
+      },
+    }
+    if (url.pathname in metadata) {
+      json(metadata[url.pathname])
+      return
+    }
+    if (url.pathname === '/authorize') {
+      const back = new URL(url.searchParams.get('redirect_uri')!)
+      back.searchParams.set('code', `code-${++issued.codes}`)
+      back.searchParams.set('state', url.searchParams.get('state')!)
+      response.writeHead(302, { location: back.href }).end()
+      return
+    }
+    let text = ''
+    request.on('data', (chunk) => (text += chunk))
+    request.on('end', () => {
+      if (url.pathname === '/token') {
+        const form = new URLSearchParams(text)
+        if (form.get('grant_type') === 'refresh_token') issued.refreshes++
+        issued.token = `access-${issued.codes}-${issued.refreshes}`
+        json({
+          access_token: issued.token,
+          token_type: 'Bearer',
+          expires_in: 3600,
+          refresh_token: `refresh-${issued.refreshes}`,
+        })
+      } else if (request.method !== 'POST') response.writeHead(405).end()
+      else if (request.headers.authorization !== `Bearer ${issued.token}` || !issued.token)
+        response
+          .writeHead(401, {
+            'www-authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`,
+          })
+          .end()
+      else answer(JSON.parse(text))
+    })
+    const answer = (message: {
+      id?: number
+      method: string
+      params?: { protocolVersion?: string }
+    }) => {
+      if (message.id === undefined) {
+        response.writeHead(202).end()
+        return
+      }
+      const results: Record<string, unknown> = {
+        initialize: {
+          protocolVersion: message.params?.protocolVersion,
+          capabilities: { tools: {} },
+          serverInfo: { name: 'board', version: '1.0.0' },
+        },
+        'tools/list': { tools: echoTools },
+      }
+      json({ jsonrpc: '2.0', id: message.id, result: results[message.method] })
+    }
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  cleanup.push(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  })
+  return { url: `${base}/mcp`, issued }
+}
+
+it('signs in to a server behind OAuth through the loopback redirect or a pasted one, refreshes after a 401, keeps its tokens private and signs out', async () => {
+  const root = await temp()
+  cleanup.push(() => removeTemp(root))
+  const { url, issued } = await serveOAuth()
+  const closers: (() => Promise<void>)[] = []
+  const host = createTestExtensionHost({
+    userHome: root,
+    projectRoot: root,
+    projectSettings: async () => ({ mcpServers: { board: { url } } }),
+    onOpen: (callback: () => Promise<void>) => void callback(),
+    onClose: (callback: () => Promise<void>) => closers.push(callback),
+  })
+  await mcp(host)
+  cleanup.push(async () => {
+    for (const close of closers) await close()
+  })
+  const context = { host } as never
+  const status = () => (actions.status(null, context) as unknown as McpServerStatus[])[0]
+  await until(() => status().state === 'needs-sign-in')
+  expect(status().retryAt).toBeUndefined()
+
+  const { url: authorize } = (await actions.signIn({ name: 'board' }, context)) as { url: string }
+  expect(status()).toMatchObject({ state: 'needs-sign-in', signingIn: true })
+  const redirect = (await fetch(authorize, { redirect: 'manual' })).headers.get('location')!
+  await fetch(redirect)
+  await until(() => status().state === 'connected')
+  expect(status()).toMatchObject({ tools: 2, signedIn: true })
+  expect(status().signingIn).toBeUndefined()
+  const file = join(root, '.ultimate/mcp-auth.json')
+  expect((await stat(file)).mode & 0o777).toBe(0o600)
+  expect(await readFile(file, 'utf8')).toContain(issued.token)
+
+  await actions.signOut({ name: 'board' }, context)
+  expect(await readFile(file, 'utf8')).not.toContain('access-')
+  issued.token = ''
+  await until(() => status().state === 'needs-sign-in')
+
+  const second = (await actions.signIn({ name: 'board' }, context)) as { url: string }
+  const pasted = (await fetch(second.url, { redirect: 'manual' })).headers.get('location')!
+  await expect(
+    actions.completeSignIn({ name: 'board', redirectUrl: 'http://127.0.0.1:1/elsewhere' }, context),
+  ).rejects.toThrow('does not match')
+  await actions.completeSignIn({ name: 'board', redirectUrl: pasted }, context)
+  expect(status()).toMatchObject({ state: 'connected', signedIn: true })
+  expect(issued.codes).toBe(2)
+
+  issued.token = 'expired elsewhere'
+  await actions.reconnect({ name: 'board' }, context)
+  expect(status()).toMatchObject({ state: 'connected', signedIn: true })
+  expect(issued).toMatchObject({ codes: 2, refreshes: 1 })
 })
