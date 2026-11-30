@@ -37,6 +37,7 @@
 - `extensions/coding-tools/diff.web.ts` — internal untyped details.patch/details.diff formats drive the diff renderer. Drop when Pi exports structured diff rows for rendering.
 - `extensions/prompt/server.ts` — tool guidance adapted from unexported prompt contributions, not Ultimate's personality. Drop when Pi exports buildSystemPromptSections and the per-tool system prompt contributions.
 - `web/src/app/model.ts` — internal trailing <harness> text block duplicates diagnostics and is stripped for display. Drop when Pi exports a diagnostic-free tool-result content accessor.
+- `extensions/mcp/oauth.ts` — copies pi's Client ID Metadata Documents on pi.dev (`https://pi.dev/oauth`, which list loopback redirect URIs on `/callback`) so an MCP sign-in identifies as pi's public client, the one identity an authorization server without dynamic client registration (tldraw's Clerk) accepts without a registered client. Drop when pi-mcp exports pi's client identity.
 - `web/src/sdk/format.ts` — copied formatTokens helper, not exported. Drop when Pi exports formatTokens.
 - `web/src/sdk/events.ts` — adapted Pi event bus using browser-safe sets instead of node:events, with Pi's exported EventBus type and handler-error semantics. Drop when Pi ships a browser-safe bus.
 - `extensions/coding-tools/bash.solid.tsx` — internal bash exit_code diagnostic message drives exitOf. Drop when Pi exports structured bash outcomes.

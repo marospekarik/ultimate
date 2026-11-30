@@ -14,6 +14,8 @@ import {
   toLlmContent,
 } from '@earendil-works/pi-mcp'
 import type { Tool } from '@earendil-works/pi-mcp'
+import { McpOAuthAuthorizationRequiredError } from '@earendil-works/pi-mcp/oauth'
+import type { OAuthChallenge } from '@earendil-works/pi-mcp/oauth'
 import { implementAction } from '../../lib/actions.ts'
 import { readSecret } from '../../lib/secrets.ts'
 import { retryAfter, type Cancel } from '../../lib/timers.shared.ts'
@@ -22,7 +24,15 @@ import { readSettings, userSettingsPath } from '../../lib/settings.ts'
 import { decisionRoot } from '../../lib/project-setup.ts'
 import type { ExtensionAction } from '../../server/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { ChooseAction, ReconnectAction, StatusAction } from './refs.ts'
+import {
+  ChooseAction,
+  CompleteSignInAction,
+  ReconnectAction,
+  SignInAction,
+  SignOutAction,
+  StatusAction,
+} from './refs.ts'
+import { authProvider, authStore, signIns } from './oauth.ts'
 import type { McpServerStatus } from './refs.ts'
 import { rebuiltOnOpen } from '../../lib/errors.shared.ts'
 
@@ -46,6 +56,7 @@ type Server = Omit<McpServerStatus, 'tools'> & {
   cancelRetry?: Cancel
   connectionQueueTail?: Promise<void>
   resolvedSecretsForRedaction: string[]
+  challenge?: OAuthChallenge
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -219,16 +230,43 @@ const failure = (text: string) => ({ output: [{ type: 'text' as const, text }], 
 
 const views = new WeakMap<
   ExtensionHost,
-  { status(): McpServerStatus[]; reconnect(name: string): Promise<void> }
+  {
+    status(): McpServerStatus[]
+    reconnect(name: string): Promise<void>
+    signIn(name: string): Promise<{ url?: string }>
+    completeSignIn(name: string, redirectUrl: string): Promise<void>
+    signOut(name: string): Promise<void>
+  }
 >()
+
+function viewAndName(host: ExtensionHost, args: unknown, action: string) {
+  const view = views.get(host)
+  const name = isObject(args) ? args.name : undefined
+  if (!view || typeof name !== 'string') throw new Error(`${action}: name is required`)
+  return { view, name }
+}
 
 export const actions: Record<string, ExtensionAction> = {
   status: implementAction(StatusAction, (_args, { host }) => views.get(host)?.status() ?? []),
   reconnect: implementAction(ReconnectAction, async (args, { host }) => {
-    const view = views.get(host)
-    const name = isObject(args) ? args.name : undefined
-    if (!view || typeof name !== 'string') throw new Error('reconnect: name is required')
+    const { view, name } = viewAndName(host, args, 'reconnect')
     await view.reconnect(name)
+    return view.status()
+  }),
+  signIn: implementAction(SignInAction, async (args, { host }) => {
+    const { view, name } = viewAndName(host, args, 'signIn')
+    return view.signIn(name)
+  }),
+  completeSignIn: implementAction(CompleteSignInAction, async (args, { host }) => {
+    const { view, name } = viewAndName(host, args, 'completeSignIn')
+    const redirectUrl = isObject(args) ? args.redirectUrl : undefined
+    if (typeof redirectUrl !== 'string') throw new Error('completeSignIn: redirectUrl is required')
+    await view.completeSignIn(name, redirectUrl)
+    return view.status()
+  }),
+  signOut: implementAction(SignOutAction, async (args, { host }) => {
+    const { view, name } = viewAndName(host, args, 'signOut')
+    await view.signOut(name)
     return view.status()
   }),
   choose: implementAction(ChooseAction, async (args, { host }) => {
@@ -261,7 +299,22 @@ export const actions: Record<string, ExtensionAction> = {
 
 export default async function mcp(host: ExtensionHost) {
   const servers = await configured(host)
+  const auth = authStore(host.userHome)
+  const signing = signIns(async (name) => {
+    const server = servers.get(name)
+    if (server) await restart(server)
+  })
   let closed = false
+
+  const oauthUrl = async (server: Server) => {
+    const entry = server.entry
+    if (!entry || !('url' in entry)) throw new Error(`${server.name} is not an HTTP server`)
+    if (bearerConfigured(entry))
+      throw new Error(`${server.name} has an Authorization header, so it does not sign in`)
+    return expandLiteralSecrets(host.userHome, entry.url, [])
+  }
+  const bearerConfigured = (entry: Entry) =>
+    'headers' in entry && Object.keys(entry.headers).some((key) => /^authorization$/i.test(key))
 
   function fail(server: Server, error: string) {
     server.client = undefined
@@ -298,11 +351,18 @@ export default async function mcp(host: ExtensionHost) {
     })
     let stdio: StdioTransport | undefined
     try {
+      const url = 'url' in entry ? await expandLiteralSecrets(host.userHome, entry.url, found) : ''
+      const store = 'url' in entry && !bearerConfigured(entry) && auth.forServer(server.name, url)
       const transport =
         'url' in entry
           ? new StreamableHttpTransport({
-              url: await expandLiteralSecrets(host.userHome, entry.url, found),
+              url,
               headers: await expandAll(host.userHome, entry.headers, found),
+              ...(store && {
+                authProvider: authProvider(store, url, (challenge) => {
+                  server.challenge = challenge
+                }),
+              }),
             })
           : (stdio = new StdioTransport({
               command: entry.command,
@@ -328,11 +388,21 @@ export default async function mcp(host: ExtensionHost) {
       })
       const tools = await client.listTools()
       if (closed || server.client !== client) return
+      const signedIn = store && (await store.load())?.tokens !== undefined
+      if (closed || server.client !== client) return
       server.tools = tools
       server.state = 'connected'
+      if (signedIn) server.signedIn = true
+      else delete server.signedIn
       server.attempts = 0
     } catch (error) {
       if (closed || server.client !== client) return
+      if (error instanceof McpOAuthAuthorizationRequiredError) {
+        server.client = undefined
+        server.state = 'needs-sign-in'
+        await close(client)
+        return
+      }
       if (error instanceof MissingSecret) server.missing = error.secret
       const stderr = stdio?.stderr.trim().split('\n').at(-1)
       fail(
@@ -391,13 +461,34 @@ export default async function mcp(host: ExtensionHost) {
         ...(server.error ? { error: server.error } : {}),
         ...(server.missing ? { missing: server.missing } : {}),
         ...(server.retryAt ? { retryAt: server.retryAt } : {}),
+        ...(signing.has(server.name) ? { signingIn: true } : {}),
+        ...(server.signedIn && server.state === 'connected' ? { signedIn: true } : {}),
       })),
     async reconnect(name) {
-      const server = servers.get(name)
-      if (!server) throw new Error(`No MCP server named ${name}`)
+      await restart(named(name))
+    },
+    async signIn(name) {
+      const server = named(name)
+      const url = await oauthUrl(server)
+      return signing.start(name, url, auth.forServer(name, url), server.challenge)
+    },
+    async completeSignIn(name, redirectUrl) {
+      named(name)
+      await signing.complete(name, redirectUrl)
+    },
+    async signOut(name) {
+      const server = named(name)
+      await signing.drop(name)
+      await auth.remove(name, await oauthUrl(server))
       await restart(server)
     },
   })
+
+  function named(name: string) {
+    const server = servers.get(name)
+    if (!server) throw new Error(`No MCP server named ${name}`)
+    return server
+  }
 
   let started = false
   host.onOpen(async () => {
@@ -409,6 +500,7 @@ export default async function mcp(host: ExtensionHost) {
   host.onClose(async () => {
     closed = true
     for (const server of servers.values()) server.cancelRetry?.()
+    await signing.close()
     await Promise.all([...servers.values()].map((server) => close(server.client)))
   })
 
@@ -443,6 +535,10 @@ export default async function mcp(host: ExtensionHost) {
               if (!server)
                 return failure(`No MCP server named ${name}. Configured: ${names.join(', ')}`)
               await server.connectionQueueTail
+              if (server.state === 'needs-sign-in')
+                return failure(
+                  `MCP server ${name} needs an OAuth sign-in: the user signs in from the mcp chip in the status line`,
+                )
               if (server.state !== 'connected' || !server.client)
                 return failure(
                   `MCP server ${name} is ${server.state}: ${server.error ?? 'not connected'}`,
