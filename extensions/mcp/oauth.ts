@@ -53,8 +53,7 @@ export function authStore(userHome: string) {
   const path = join(userHome, '.ultimate/mcp-auth.json')
   const locks = join(userHome, '.ultimate/mcp-auth-locks')
   const read = () => readJson<States>(path, {})
-  let lockDir: Promise<unknown> | undefined
-  const ensureLockDir = () => (lockDir ??= mkdir(locks, { recursive: true, mode: 0o700 }))
+  const ensureLockDir = () => mkdir(locks, { recursive: true, mode: 0o700 })
   const edit = async (change: (states: States) => void) => {
     await ensureLockDir()
     await locked(join(locks, 'file'), FILE_LOCK_WAIT_MS, async () => {
@@ -173,7 +172,6 @@ export function signIns(onSignedIn: (name: string) => Promise<void>) {
         await loopback.callback.close()
         throw error
       }
-      await drop(name)
       if (started.kind === 'authorized' || superseded()) {
         await loopback.callback.close()
         if (started.kind === 'redirect') throw new Error(`The sign-in to ${name} was replaced`)

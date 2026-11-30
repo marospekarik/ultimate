@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -312,11 +313,20 @@ it('leaves a server switched off for a project out of that project, with no mcp 
 })
 
 /** An MCP server behind OAuth, with its own protected-resource and authorization-server metadata, an authorization
- * endpoint that redirects back with a code at once, and a token endpoint that issues and refreshes tokens. */
+ * endpoint that redirects back with a code at once, and a token endpoint that issues and refreshes tokens. While
+ * `held` names a path, its answers wait in `held.waiting` until the test calls them. */
 async function serveOAuth() {
   let base = ''
-  const issued = { codes: 0, refreshes: 0, token: '' }
+  const issued = { codes: 0, exchanges: 0, refreshes: 0, token: '' }
+  const held = { path: '', waiting: [] as (() => void)[] }
   const server = createServer((request, response) => {
+    if (new URL(request.url!, base).pathname === held.path) {
+      held.waiting.push(() => answer(request, response))
+      return
+    }
+    answer(request, response)
+  })
+  const answer = (request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url!, base)
     const json = (value: unknown) =>
       void response
@@ -354,6 +364,7 @@ async function serveOAuth() {
       if (url.pathname === '/token') {
         const form = new URLSearchParams(text)
         if (form.get('grant_type') === 'refresh_token') issued.refreshes++
+        else issued.exchanges++
         issued.token = `access-${issued.codes}-${issued.refreshes}`
         json({
           access_token: issued.token,
@@ -368,9 +379,9 @@ async function serveOAuth() {
             'www-authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`,
           })
           .end()
-      else answer(JSON.parse(text))
+      else rpc(JSON.parse(text))
     })
-    const answer = (message: {
+    const rpc = (message: {
       id?: number
       method: string
       params?: { protocolVersion?: string }
@@ -389,14 +400,14 @@ async function serveOAuth() {
       }
       json({ jsonrpc: '2.0', id: message.id, result: results[message.method] })
     }
-  })
+  }
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
   cleanup.push(async () => {
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
   })
-  return { url: `${base}/mcp`, issued }
+  return { url: `${base}/mcp`, issued, held }
 }
 
 it('signs in to a server behind OAuth through the loopback redirect or a pasted one, refreshes after a 401, keeps its tokens private and signs out', async () => {
@@ -452,4 +463,59 @@ it('signs in to a server behind OAuth through the loopback redirect or a pasted 
   expect(issued).toMatchObject({ codes: 2, refreshes: 1 })
   results.push(status(), await actions.signIn({ name: 'board' }, context))
   expect(JSON.stringify(results)).not.toMatch(/access-|refresh-/)
+})
+
+it('keeps one sign-in per server when sign-ins start together, complete twice or start while it closes', async () => {
+  const root = await temp()
+  cleanup.push(() => removeTemp(root))
+  const { url, issued, held } = await serveOAuth()
+  const closers: (() => Promise<void>)[] = []
+  const host = createTestExtensionHost({
+    userHome: root,
+    projectRoot: root,
+    projectSettings: async () => ({ mcpServers: { board: { url } } }),
+    onOpen: (callback: () => Promise<void>) => void callback(),
+    onClose: (callback: () => Promise<void>) => closers.push(callback),
+  })
+  await mcp(host)
+  const close = async () => {
+    for (const closer of closers.splice(0)) await closer()
+  }
+  cleanup.push(close)
+  const context = { host } as never
+  const status = () => (actions.status(null, context) as unknown as McpServerStatus[])[0]
+  await until(() => status().state === 'needs-sign-in')
+  const signIn = () => actions.signIn({ name: 'board' }, context) as Promise<{ url: string }>
+
+  held.path = '/.well-known/oauth-authorization-server'
+  const older = signIn()
+  await until(() => held.waiting.length === 1)
+  const newer = signIn()
+  await until(() => held.waiting.length === 2)
+  held.path = ''
+  held.waiting[1]()
+  const { url: authorize } = await newer
+  held.waiting[0]()
+  await expect(older).rejects.toThrow('replaced')
+  expect(status().signingIn).toBe(true)
+
+  held.path = '/token'
+  const redirect = (await fetch(authorize, { redirect: 'manual' })).headers.get('location')!
+  const loopback = fetch(redirect)
+  await until(() => held.waiting.length === 3)
+  const pasted = actions.completeSignIn({ name: 'board', redirectUrl: redirect }, context)
+  held.path = ''
+  held.waiting[2]()
+  await Promise.all([loopback, pasted])
+  expect(issued.exchanges).toBe(1)
+  await until(() => status().state === 'connected')
+  expect(status().signedIn).toBe(true)
+
+  await actions.signOut({ name: 'board' }, context)
+  issued.token = ''
+  await until(() => status().state === 'needs-sign-in')
+  const late = signIn()
+  await close()
+  await expect(late).rejects.toThrow('replaced')
+  expect(status().signingIn).toBeUndefined()
 })
