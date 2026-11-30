@@ -50,9 +50,12 @@ export type WorkspaceService = {
   openPullRequests: Implementation['openPullRequests']
   /**
    * In `tx`, queue open pull requests read from chapter `chapter` and keep polling them here; their outcome goes to
-   * `to` as an input, since their branches stay in that chapter. Entries already queued are skipped.
+   * `to` as an input, since their branches stay in that chapter. Entries already queued are skipped. It writes only
+   * the index document; call `pollCarried` after the commit to start their lander.
    */
   carryPullRequests: Implementation['carryPullRequests']
+  /** Stand the project's lander and start it for queued entries that have none, such as carried pull requests. */
+  pollCarried: Implementation['pollCarried']
   /** Make the project folder a Git repository with a first commit, so worktrees and landing work. */
   setupGit(): Promise<void>
 }

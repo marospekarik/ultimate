@@ -3069,7 +3069,7 @@ it.concurrent('pr mode: waits between polls in the background, and a carried PR 
       ),
     context,
   )
-  f.opened.harness.resume()
+  await f.service.pollCarried(context)
   await until(
     async () => !(await index()).queue.length && !Object.keys((await index()).landers).length,
   )

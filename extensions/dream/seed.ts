@@ -268,6 +268,7 @@ export async function applySeed(host: ExtensionHost) {
       receipt.applied = Date.now()
     }, context)
   }
+  if (seed.pullRequests?.length) await host.want(WorkspacesApi)?.pollCarried(context)
   const signal = new AbortController().signal
   const schedulersAfterSeedCommit = seed.automations
   for (const automation of schedulersAfterSeedCommit) {

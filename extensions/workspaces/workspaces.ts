@@ -1066,12 +1066,10 @@ export function workspaces(host: Host) {
             },
             carried: { chapter: entry.carried?.chapter ?? chapter, to },
           })
-      for (const source of new Set(entries.map((entry) => entry.source)))
-        if (
-          index.landerConversations[source] !== undefined &&
-          (await landerIdle(tx, index, source))
-        )
-          await startIdleLander(tx, index, source)
+    },
+    async pollCarried(context: Context) {
+      await standLander(context)
+      await resume(context)
     },
     async create(tx: Tx, id: ConversationId, cwd: string) {
       if (

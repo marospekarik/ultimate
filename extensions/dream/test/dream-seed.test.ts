@@ -147,6 +147,9 @@ async function fixture({ todos = true } = {}) {
         carryPullRequests: async (_tx: Tx, ...args: unknown[]) => {
           carriedPullRequests.push(args)
         },
+        pollCarried: async () => {
+          carriedPullRequests.push(['polled'])
+        },
       } as never)
     },
     carriedPullRequests,
@@ -628,5 +631,5 @@ it("carries the lander's open pull requests into the new chapter, addressed to i
   await prepareChapterRequest(f.home, 'fresh-roots')()
   await f.open()
   const ultimate = (await f.harness.snapshot(Standing, ROOT_CONVERSATION_ID, context))!.ultimate
-  expect(f.carriedPullRequests).toEqual([[[pr], 'the-beginning', ultimate]])
+  expect(f.carriedPullRequests).toEqual([[[pr], 'the-beginning', ultimate], ['polled']])
 })
