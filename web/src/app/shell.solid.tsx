@@ -4,6 +4,7 @@ import {
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  Settings2,
 } from '@lucide/solid'
 import type { JSX } from '@solidjs/web'
 import { cn } from 'cn'
@@ -22,6 +23,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.solid.tsx'
+import { Checkbox } from '@/components/ui/checkbox.solid.tsx'
 import { Popover, PopoverContent } from '@/components/ui/popover.solid.tsx'
 import { StatusPopoverTrigger } from '@/components/ui/status-trigger.solid.tsx'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@/components/ui/tabs.solid.tsx'
@@ -51,8 +53,11 @@ import { Transcript } from './transcript.solid.tsx'
 
 export const sidebarWidthBeyondPhone = 'md:w-(--sidebar-width,18rem)'
 
+const statusSlots = ['statusline.left', 'statusline.right'] as const
+
 export function StatusLine() {
   const viewport = useViewport()
+  const [hidden] = useUiState<string[]>('shell.statusHidden', [])
   return (
     <footer
       class="status-line flex h-7 shrink-0 items-center gap-4 overflow-hidden border-t border-border/70 bg-sidebar px-3 font-mono text-[11.5px] text-muted-foreground max-md:px-8 md:pointer-coarse:box-content md:pointer-coarse:px-7 md:pointer-coarse:pb-3"
@@ -63,25 +68,66 @@ export function StatusLine() {
         fallback={
           <>
             <div class="flex min-w-0 flex-1 items-center gap-3 overflow-hidden whitespace-nowrap">
-              <Slot fallback={inlineFailure} name="statusline.left" />
+              <Slot fallback={inlineFailure} hidden={hidden()} name="statusline.left" />
             </div>
             <div class="flex shrink-0 items-center gap-3 whitespace-nowrap">
-              <Slot fallback={inlineFailure} name="statusline.right" />
+              <Slot fallback={inlineFailure} hidden={hidden()} name="statusline.right" />
+              <StatusChoice />
             </div>
           </>
         }
       >
         <div class="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto whitespace-nowrap [scrollbar-width:none] md:flex-none">
           <ComposerStatusTarget />
-          <Slot fallback={inlineFailure} name="statusline.left" phone />
-          <Slot fallback={inlineFailure} name="statusline.right" phone />
+          <Slot fallback={inlineFailure} hidden={hidden()} name="statusline.left" phone />
+          <Slot fallback={inlineFailure} hidden={hidden()} name="statusline.right" phone />
         </div>
         <div class="flex h-4 min-w-0 flex-1 flex-wrap content-start justify-evenly gap-x-3 overflow-hidden whitespace-nowrap max-md:hidden">
-          <Slot fallback={inlineFailure} name="statusline.right" wide />
+          <Slot fallback={inlineFailure} hidden={hidden()} name="statusline.right" wide />
         </div>
-        <StatusMore />
+        <StatusMore hidden={hidden()} />
       </Show>
     </footer>
+  )
+}
+
+function StatusChoice() {
+  const extensions = useExtensions()
+  const [hidden, setHidden] = useUiState<string[]>('shell.statusHidden', [])
+  const names = createMemo(() => [
+    ...new Set(
+      statusSlots.flatMap((slot) => slotItems(extensions(), slot).map((item) => item.extension)),
+    ),
+  ])
+  const show = (name: string, on: boolean) =>
+    setHidden((current) =>
+      on ? current.filter((each) => each !== name) : [...new Set([...current, name])],
+    )
+  return (
+    <Popover>
+      <StatusPopoverTrigger aria-label="Choose status items" class="shrink-0">
+        <Settings2 aria-hidden="true" class="size-3.5" />
+      </StatusPopoverTrigger>
+      <PopoverContent
+        align="end"
+        class="flex w-56 max-w-[calc(100vw-2rem)] flex-col gap-0.5 p-1.5 font-mono text-[12px] text-muted-foreground"
+        side="top"
+      >
+        <span class="px-2 pt-1 pb-1.5 section-label">status bar</span>
+        <For each={names()}>
+          {(name) => (
+            <label class="flex h-8 items-center gap-2.5 rounded-md px-2 hover:bg-accent hover:text-foreground">
+              <Checkbox
+                aria-label={`Show ${name}`}
+                bind={[() => !hidden().includes(name), (on) => show(name, on)]}
+              />
+              {name}
+            </label>
+          )}
+        </For>
+        <span class="px-2 pt-1.5 pb-1 text-[11px] font-sans">An item that fails still shows.</span>
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -99,7 +145,7 @@ function ComposerStatusTarget() {
   return target
 }
 
-function StatusMore() {
+function StatusMore(props: { hidden: readonly string[] }) {
   const viewport = useViewport()
   const notInline = () => (viewport() === 'phone' ? undefined : false)
   return (
@@ -112,8 +158,15 @@ function StatusMore() {
         class="flex w-auto max-w-[calc(100vw-2rem)] flex-col items-start gap-2.5 px-3 py-2.5 font-mono text-[11.5px] whitespace-nowrap text-muted-foreground"
         side="top"
       >
-        <Slot fallback={inlineFailure} name="statusline.left" phone={false} />
-        <Slot fallback={inlineFailure} name="statusline.right" phone={false} wide={notInline()} />
+        <Slot fallback={inlineFailure} hidden={props.hidden} name="statusline.left" phone={false} />
+        <Slot
+          fallback={inlineFailure}
+          hidden={props.hidden}
+          name="statusline.right"
+          phone={false}
+          wide={notInline()}
+        />
+        <StatusChoice />
       </PopoverContent>
     </Popover>
   )
