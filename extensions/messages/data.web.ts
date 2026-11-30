@@ -1,6 +1,6 @@
 import { parseConversationId } from '../../lib/ids.shared.ts'
 import { formatTime } from '@/sdk/format.ts'
-import { messagesFrom, waitsOn } from '../../lib/waits.web.ts'
+import { waitsOn } from '../../lib/waits.web.ts'
 import type { Wait, WaitFacts } from '../../lib/waits.web.ts'
 import type { EntryRecord, ConversationId } from '@earendil-works/pi-durable'
 import { isOpen, isOwed, openQuestion } from '../../lib/message-state.shared.ts'
@@ -64,7 +64,7 @@ export function conversationState(
   const userActionTakesPriority =
     kind === 'primary'
       ? waitingOnUser(log) > 0
-      : kind === 'other' && messagesFrom(log.messages, id).some(openQuestion)
+      : kind === 'other' && log.messages.some((m) => m.from === id && openQuestion(m))
   if (userActionTakesPriority) return 'waits'
   const wait = conversationWait(conversation, log, automations)
   if (wait?.on === 'work') return 'working'
