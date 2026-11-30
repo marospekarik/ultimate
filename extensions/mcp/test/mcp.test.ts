@@ -420,6 +420,7 @@ it('signs in to a server behind OAuth through the loopback redirect or a pasted 
   await until(() => status().state === 'needs-sign-in')
   expect(status().retryAt).toBeUndefined()
 
+  const results: unknown[] = []
   const { url: authorize } = (await actions.signIn({ name: 'board' }, context)) as { url: string }
   expect(status()).toMatchObject({ state: 'needs-sign-in', signingIn: true })
   const redirect = (await fetch(authorize, { redirect: 'manual' })).headers.get('location')!
@@ -441,7 +442,7 @@ it('signs in to a server behind OAuth through the loopback redirect or a pasted 
   await expect(
     actions.completeSignIn({ name: 'board', redirectUrl: 'http://127.0.0.1:1/elsewhere' }, context),
   ).rejects.toThrow('does not match')
-  await actions.completeSignIn({ name: 'board', redirectUrl: pasted }, context)
+  results.push(await actions.completeSignIn({ name: 'board', redirectUrl: pasted }, context))
   expect(status()).toMatchObject({ state: 'connected', signedIn: true })
   expect(issued.codes).toBe(2)
 
@@ -449,4 +450,6 @@ it('signs in to a server behind OAuth through the loopback redirect or a pasted 
   await actions.reconnect({ name: 'board' }, context)
   expect(status()).toMatchObject({ state: 'connected', signedIn: true })
   expect(issued).toMatchObject({ codes: 2, refreshes: 1 })
+  results.push(status(), await actions.signIn({ name: 'board' }, context))
+  expect(JSON.stringify(results)).not.toMatch(/access-|refresh-/)
 })

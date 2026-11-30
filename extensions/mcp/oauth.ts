@@ -33,11 +33,8 @@ const PI_CLIENT_DOCUMENTS: McpClientMetadataDocuments = {
     return url.hostname !== '[::1]' && url.pathname === '/callback'
   },
 }
-const CLIENT = {
-  clientName: 'Ultimate',
-  clientMetadataDocuments: PI_CLIENT_DOCUMENTS,
-  settings: {},
-}
+const SETTINGS = {}
+const CLIENT = { clientName: 'Ultimate', clientMetadataDocuments: PI_CLIENT_DOCUMENTS }
 const REFRESH_LOCK_WAIT_MS = 25_000
 const FILE_LOCK_WAIT_MS = 10_000
 
@@ -56,8 +53,10 @@ export function authStore(userHome: string) {
   const path = join(userHome, '.ultimate/mcp-auth.json')
   const locks = join(userHome, '.ultimate/mcp-auth-locks')
   const read = () => readJson<States>(path, {})
+  let lockDir: Promise<unknown> | undefined
+  const ensureLockDir = () => (lockDir ??= mkdir(locks, { recursive: true, mode: 0o700 }))
   const edit = async (change: (states: States) => void) => {
-    await mkdir(locks, { recursive: true, mode: 0o700 })
+    await ensureLockDir()
     await locked(join(locks, 'file'), FILE_LOCK_WAIT_MS, async () => {
       const states = await read()
       change(states)
@@ -75,7 +74,7 @@ export function authStore(userHome: string) {
             states[key] = state
           }),
         async withRefreshLock(fn) {
-          await mkdir(locks, { recursive: true, mode: 0o700 })
+          await ensureLockDir()
           try {
             return await locked(lockPath, REFRESH_LOCK_WAIT_MS, fn)
           } catch (error) {
@@ -99,17 +98,20 @@ export const authProvider = (
   store: McpOAuthServerStore,
   serverUrl: string,
   onChallenge: (challenge: OAuthChallenge) => void,
-) => createMcpAuthProvider({ ...CLIENT, serverUrl, store, settings: () => ({}), onChallenge })
+) => createMcpAuthProvider({ ...CLIENT, serverUrl, store, settings: () => SETTINGS, onChallenge })
 
 type Pending = {
   options: McpSignInOptions
   authorization: McpSignInRedirect
   loopback: McpLoopbackCallback
   stop: AbortController
+  finishing?: Promise<void>
 }
 
 export function signIns(onSignedIn: (name: string) => Promise<void>) {
   const pending = new Map<string, Pending>()
+  const latestStart = new Map<string, object>()
+  let closed = false
 
   async function drop(name: string) {
     const sign = pending.get(name)
@@ -119,11 +121,23 @@ export function signIns(onSignedIn: (name: string) => Promise<void>) {
     await sign.loopback.callback.close()
   }
 
-  async function finish(name: string, sign: Pending, response: McpAuthorizationResponse) {
+  function finish(name: string, sign: Pending, response: McpAuthorizationResponse) {
     if (pending.get(name) !== sign) throw new Error(`No sign-in to ${name} is in progress`)
-    await completeMcpSignIn({ ...sign.options, authorization: sign.authorization, response })
-    await drop(name)
-    await onSignedIn(name)
+    sign.finishing ??= completeMcpSignIn({
+      ...sign.options,
+      authorization: sign.authorization,
+      response,
+    }).then(
+      async () => {
+        await drop(name)
+        await onSignedIn(name)
+      },
+      (error: unknown) => {
+        delete sign.finishing
+        throw error
+      },
+    )
+    return sign.finishing
   }
 
   return {
@@ -134,14 +148,24 @@ export function signIns(onSignedIn: (name: string) => Promise<void>) {
       store: McpOAuthServerStore,
       challenge: OAuthChallenge | undefined,
     ): Promise<{ url?: string }> {
+      const attempt = {}
+      latestStart.set(name, attempt)
+      const superseded = () => closed || latestStart.get(name) !== attempt
       await drop(name)
       const loopback = await listenForLoopbackSignIn({
         serverUrl,
         store,
-        settings: CLIENT.settings,
+        settings: SETTINGS,
         clientMetadataDocuments: PI_CLIENT_DOCUMENTS,
       })
-      const options = { ...CLIENT, serverUrl, store, redirectUrl: loopback.redirectUrl, challenge }
+      const options = {
+        ...CLIENT,
+        settings: SETTINGS,
+        serverUrl,
+        store,
+        redirectUrl: loopback.redirectUrl,
+        challenge,
+      }
       let started
       try {
         started = await startMcpSignIn(options)
@@ -149,8 +173,10 @@ export function signIns(onSignedIn: (name: string) => Promise<void>) {
         await loopback.callback.close()
         throw error
       }
-      if (started.kind === 'authorized') {
+      await drop(name)
+      if (started.kind === 'authorized' || superseded()) {
         await loopback.callback.close()
+        if (started.kind === 'redirect') throw new Error(`The sign-in to ${name} was replaced`)
         await onSignedIn(name)
         return {}
       }
@@ -171,7 +197,7 @@ export function signIns(onSignedIn: (name: string) => Promise<void>) {
           .then((response) => finish(name, sign, response))
           .catch((error: unknown) => {
             if (error instanceof McpSignInCancelledError || pending.get(name) !== sign) return
-            console.warn(`MCP ${name}: sign-in callback: ${(error as Error).message}`)
+            console.warn(`MCP ${name}: the sign-in callback failed (${(error as Error).name})`)
           }),
       )
       return { url: started.authorizationUrl }
@@ -182,6 +208,9 @@ export function signIns(onSignedIn: (name: string) => Promise<void>) {
       await finish(name, sign, responseFromRedirectUrl(redirectUrl, sign.authorization))
     },
     drop,
-    close: () => Promise.all([...pending.keys()].map(drop)),
+    close() {
+      closed = true
+      return Promise.all([...pending.keys()].map(drop))
+    },
   }
 }

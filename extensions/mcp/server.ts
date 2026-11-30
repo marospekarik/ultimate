@@ -309,6 +309,8 @@ export default async function mcp(host: ExtensionHost) {
   const oauthUrl = async (server: Server) => {
     const entry = server.entry
     if (!entry || !('url' in entry)) throw new Error(`${server.name} is not an HTTP server`)
+    if (bearerConfigured(entry))
+      throw new Error(`${server.name} has an Authorization header, so it does not sign in`)
     return expandLiteralSecrets(host.userHome, entry.url, [])
   }
   const bearerConfigured = (entry: Entry) =>
