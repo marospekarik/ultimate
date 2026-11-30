@@ -1,5 +1,5 @@
 import type { Component } from 'solid-js'
-import { deadline } from '../../../lib/timers.shared.ts'
+import { batch, deadline } from '../../../lib/timers.shared.ts'
 import type { Cancel } from '../../../lib/timers.shared.ts'
 import type { ConversationSummary } from '../../../shared/protocol.ts'
 import { events } from './events.ts'
@@ -218,8 +218,10 @@ export function createRegistry() {
       failed.join('\0') !== readiness.failed.join('\0') ||
       loading.join('\0') !== readiness.pending.join('\0')
     ) {
+      const urgent = ready !== readiness.ready || timedOut !== readiness.timedOut
       readiness = { ready, timedOut, failed, pending: loading }
-      emit()
+      if (urgent) emit()
+      else notify()
     }
     if (becameReady) {
       cancelDeadline?.()
@@ -229,12 +231,19 @@ export function createRegistry() {
   const tokens = new Map<string, object>()
   const listeners = new Set<() => void>()
   const emit = () => {
+    flushNotify.cancel()
     for (const listener of listeners) listener()
+  }
+  const flushNotify = batch(60, () => emit())
+  let installing = false
+  const notify = () => {
+    if (installing) flushNotify()
+    else emit()
   }
   const update = (name: string, change: (record: ExtensionRecord) => ExtensionRecord) => {
     records = records.map((record) => (record.name === name ? change(record) : record))
     refreshReady()
-    emit()
+    notify()
   }
   const install = (name: string, module: unknown) => {
     try {
@@ -275,6 +284,7 @@ export function createRegistry() {
       started = true
       const current = ++generation
       settled = false
+      installing = true
       tokens.clear()
       const entries = Object.entries(lastWinsDiscoveryOrder).flatMap(([path, loader]) => {
         const name = extensionName(path)
@@ -304,8 +314,10 @@ export function createRegistry() {
         }),
       )
       if (current === generation) {
+        installing = false
         settled = true
         refreshReady()
+        emit()
       }
     },
   }
