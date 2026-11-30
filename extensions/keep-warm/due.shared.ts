@@ -37,8 +37,3 @@ export function precoldAt({ on, paused, tokens, compactedAt, ...activity }: Prec
   const pingComing = on && due({ ...activity, now: lastRequest + LEAD })
   return pingComing ? undefined : lastRequest + PRECOLD
 }
-
-export const precoldDue = (activity: PrecoldActivity) => {
-  const at = precoldAt(activity)
-  return at !== undefined && activity.now >= at && activity.now < activity.lastRequest! + TTL
-}

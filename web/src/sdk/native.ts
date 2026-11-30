@@ -35,8 +35,7 @@ function call<T>(name: string, args?: object) {
 
 let info: Promise<NativeInfo> | undefined
 
-/** The native app showing this page in its WebView and what it can do, or undefined in a browser. */
-export const nativeApp = () => (port ? (info ??= call<NativeInfo>('info')) : undefined)
+const nativeApp = () => (port ? (info ??= call<NativeInfo>('info')) : undefined)
 
 /** Whether a native app shows this page and offers that capability. */
 export async function nativeCan(capability: NativeCapability) {
