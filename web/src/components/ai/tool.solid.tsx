@@ -215,13 +215,7 @@ export function ToolImage(props: { image: Image; class?: string; alt?: string })
           props.class,
         )}
       >
-        <img
-          alt={alt()}
-          class="max-h-48 max-w-full object-contain"
-          decoding="async"
-          loading="lazy"
-          src={src()}
-        />
+        <img alt={alt()} class="max-h-48 max-w-full object-contain" decoding="async" src={src()} />
       </DialogTrigger>
       <DialogContent
         class="w-auto max-w-[94vw] border-border/80 bg-terminal p-2 sm:max-w-[94vw]"
