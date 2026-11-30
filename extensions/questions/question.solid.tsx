@@ -66,6 +66,7 @@ function Field(props: {
   value: string
   name: string
   placeholder: string
+  suggested: boolean
   focus?: boolean
   disabled: boolean
   onChange: (value: string) => void
@@ -80,24 +81,41 @@ function Field(props: {
       if (focus) input?.focus()
     },
   )
+  const suggestion = () => props.placeholder.replace(/^e\.g\.?,?\s*/i, '')
+  const takeSuggestion = (event: FieldKey) => {
+    if (event.key !== 'Tab' || event.shiftKey || !props.suggested || props.value) return false
+    event.preventDefault()
+    const text = suggestion()
+    event.currentTarget.value = text
+    event.currentTarget.setSelectionRange(text.length, text.length)
+    props.onChange(text)
+    return true
+  }
   return (
-    <PromptBox
-      accepts={{ images: false }}
-      disabled={props.disabled}
-      draft={undefined}
-      label={`Your answer to ${props.name}`}
-      minimal
-      name={props.name}
-      onKeyDown={(event) => props.onKey(event)}
-      onSubmit={() => Promise.resolve(props.onSend())}
-      onUploading={(busy) => props.onUploading(busy)}
-      onValue={(value) => props.onChange(value)}
-      placeholder={props.placeholder}
-      ref={(element) => {
-        input = element
-      }}
-      value={props.value}
-    />
+    <div class="relative">
+      <PromptBox
+        accepts={{ images: false }}
+        disabled={props.disabled}
+        draft={undefined}
+        label={`Your answer to ${props.name}`}
+        minimal
+        name={props.name}
+        onKeyDown={(event) => takeSuggestion(event) || props.onKey(event)}
+        onSubmit={() => Promise.resolve(props.onSend())}
+        onUploading={(busy) => props.onUploading(busy)}
+        onValue={(value) => props.onChange(value)}
+        placeholder={props.placeholder}
+        ref={(element) => {
+          input = element
+        }}
+        value={props.value}
+      />
+      <Show when={props.suggested && !props.value && !props.disabled}>
+        <span class="pointer-events-none absolute top-2 right-3 text-[11px] text-muted-foreground/60 pointer-coarse:hidden">
+          Tab ↹
+        </span>
+      </Show>
+    </div>
   )
 }
 
@@ -150,6 +168,7 @@ export function QuestionItem(props: {
       value={props.draft?.text ?? ''}
       name={name()}
       placeholder={placeholder}
+      suggested={!!props.question.placeholder}
       focus={focus}
       disabled={props.disabled}
       onChange={(value) => props.onText(value)}
@@ -360,7 +379,9 @@ function Scale(props: {
               aria-label={`Rating ${step().label} · ${props.name}`}
               disabled={props.disabled}
               onClick={() => props.onSelect(index)}
-              style={{ 'transition-delay': value() >= index ? `${index * 20}ms` : undefined }}
+              style={{
+                'transition-delay': value() >= index ? `${index * 20}ms` : undefined,
+              }}
               class={cn(
                 'h-9 min-w-0 flex-1 rounded-md border font-mono text-[13px] transition-[background-color,border-color,color,scale] duration-150 motion-safe:active:scale-95 pointer-coarse:h-11',
                 ring,

@@ -152,7 +152,11 @@ it('announces the current choice and rating, and clears picks without advancing'
   expect(choice(status)?.getAttribute('aria-current')).toBeNull()
   const key = (value: string) =>
     document.body.dispatchEvent(
-      new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }),
+      new KeyboardEvent('keydown', {
+        key: value,
+        bubbles: true,
+        cancelable: true,
+      }),
     )
   key('Escape')
   await vi.advanceTimersByTimeAsync(350)
@@ -215,7 +219,11 @@ it('Escape undoes the answer, then clears the pick, and only then stops a busy r
   composer.focus()
   const escape = () =>
     (document.activeElement ?? document.body).dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      }),
     )
   escape()
   composer.blur()
@@ -246,7 +254,11 @@ it('in the undo window, Enter and Escape on another control are that control’s
   const elsewhere = page.querySelector<HTMLButtonElement>('button:not([aria-label])')!
   elsewhere.focus()
   for (const key of ['Enter', 'Escape']) {
-    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    const event = new KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true,
+    })
     elsewhere.dispatchEvent(event)
     expect(event.defaultPrevented).toBe(false)
   }
@@ -278,13 +290,21 @@ it('opens the next question on Enter when recommended picks answer every questio
   const current = () => card.querySelector('[data-question] fieldset[data-current]')
   expect(current()?.closest('[data-question]')?.getAttribute('data-question')).toBe('0')
   document.body.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    }),
   )
   flush()
   expect(current()?.closest('[data-question]')?.getAttribute('data-question')).toBe('1')
   expect(card.querySelector('[aria-label="Undo: answer to message 9"]')).toBeNull()
   document.body.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    }),
   )
   await vi.advanceTimersByTimeAsync(3000)
   expect(harness.actions).toEqual([
@@ -314,7 +334,9 @@ it('keeps typed drafts without recording them, and records a person picking and 
     flush()
     await uiState.flush()
   }
-  expect(uiState.get(CARDS_KEY)).toMatchObject({ 'message:8': { note: 'Ok!' } })
+  expect(uiState.get(CARDS_KEY)).toMatchObject({
+    'message:8': { note: 'Ok!' },
+  })
   expect(new Set(harness.writers)).toEqual(new Set(['app']))
   harness.writers.length = 0
   card
@@ -444,7 +466,11 @@ it('holds Send while a note’s file uploads, then sends it to the asker as an a
     card.querySelector<HTMLButtonElement>('[aria-label="Send note: answer to message 11"]')!
   expect(send().disabled).toBe(true)
   note.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    }),
   )
   await vi.advanceTimersByTimeAsync(3000)
   expect(harness.actions).toEqual([])
@@ -465,4 +491,45 @@ it('holds Send while a note’s file uploads, then sends it to the asker as an a
     },
   ])
   await registry.setLoaders({})
+})
+
+it('Tab fills a suggested text answer, and leaves a filled field alone', async () => {
+  const asked: Message = {
+    ...message,
+    id: 9,
+    questions: [
+      {
+        text: 'Layout?',
+        kind: 'text',
+        placeholder: 'e.g. a narrow strip of tiles',
+      },
+    ],
+  }
+  uiState.receive({
+    [CARDS_KEY]: {
+      'message:9': { drafts: {}, note: '', current: 0, text: '' },
+    },
+  })
+  const card = renderSolid(() => (
+    <MessageQuestions message={asked} keys={false} withActions={false} />
+  ))
+  const field = card.querySelector<HTMLTextAreaElement>(
+    '[aria-label="Your answer to question 1 · message 9"]',
+  )!
+  const tab = () => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      bubbles: true,
+      cancelable: true,
+    })
+    field.dispatchEvent(event)
+    flush()
+    return event.defaultPrevented
+  }
+  expect(tab()).toBe(true)
+  await vi.advanceTimersByTimeAsync(10)
+  flush()
+  expect(field.value).toBe('a narrow strip of tiles')
+  expect(field.selectionStart).toBe(field.value.length)
+  expect(tab()).toBe(false)
 })
