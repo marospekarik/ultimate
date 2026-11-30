@@ -19,6 +19,25 @@ export type WaitFacts = {
   automations?: readonly { name: string; nextAt?: number; subscribers: readonly number[] }[]
 }
 
+const sentIndex = new WeakMap<
+  WaitFacts['messages'],
+  Map<number | 'user' | 'remote', WaitFacts['messages'][number][]>
+>()
+
+export function messagesFrom(messages: WaitFacts['messages'], id: number): WaitFacts['messages'] {
+  let index = sentIndex.get(messages)
+  if (!index) {
+    index = new Map()
+    for (const message of messages) {
+      const list = index.get(message.from)
+      if (list) list.push(message)
+      else index.set(message.from, [message])
+    }
+    sentIndex.set(messages, index)
+  }
+  return index.get(id) ?? []
+}
+
 export function waitedOn(id: number, messages: WaitFacts['messages']): number[] {
   const to = messages.flatMap((m) =>
     m.from === id && typeof m.to === 'number' && isOpen(m) ? [m.to] : [],
@@ -28,7 +47,7 @@ export function waitedOn(id: number, messages: WaitFacts['messages']): number[] 
 
 export function waitsOn(id: number, facts: WaitFacts): Wait | undefined {
   if (facts.working) return { on: 'work' }
-  const sent = facts.messages.filter((m) => m.from === id)
+  const sent = messagesFrom(facts.messages, id)
   if (sent.some(openQuestion)) return { on: 'user' }
   const [agent] = waitedOn(id, sent)
   if (agent !== undefined) return { on: 'agent', to: agent }
