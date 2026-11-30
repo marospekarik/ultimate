@@ -62,6 +62,12 @@ export const uiState = createUiState(followsSharedUiState ? api.updateUi : undef
   ...tabOnly,
 })
 
+if (followsSharedUiState && !driven) {
+  const present = () => store.present(document.visibilityState === 'visible')
+  present()
+  addEventListener('visibilitychange', present)
+}
+
 export const uiAgent = createUiAgent()
 
 export const registry = createRegistry()
@@ -118,7 +124,8 @@ function resetRevisionsBeforeUiSnapshot(process: string | undefined, shared: unk
 }
 
 store.subscribe(() => {
-  const { shared, ui, system } = store.getState()
+  const { shared, ui, system, viewer } = store.getState()
+  uiState.view(viewer)
   if (system && !registry.getReady().ready) registry.receiveSystem()
 
   if (!switching && system?.web.id && bundle && system.web.id !== bundle) {

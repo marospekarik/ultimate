@@ -37,6 +37,7 @@ export interface AgentDefinition {
   isolate?: 'none' | 'worktree'
   resident?: boolean
   front?: boolean
+  chapters?: 'continue' | 'fresh'
   fast?: boolean
   summaries?: boolean
   title?: string
@@ -180,11 +181,12 @@ export function definitionAgent(
   const tools = [
     ...new Map([...parent.tools, ...parent.deferred].map((tool) => [tool.name, tool])).values(),
   ]
-  const named = [...(definition?.tools ?? []), ...(definition?.addTools ?? [])]
+  const listed = definition?.tools?.includes('message')
+    ? [...definition.tools, 'ask']
+    : definition?.tools
+  const named = [...(listed ?? []), ...(definition?.addTools ?? [])]
   const offered = tools.filter(
-    (tool) =>
-      !excludeTools.includes(tool.name) &&
-      (!definition?.tools || definition.tools.includes(tool.name)),
+    (tool) => !excludeTools.includes(tool.name) && (!listed || listed.includes(tool.name)),
   )
   const scriptOnly = offered.some((tool) => tool.name === 'codemode')
     ? parent.callable.filter(
@@ -234,6 +236,7 @@ const fields = new Set([
   'isolate',
   'resident',
   'front',
+  'chapters',
   'fast',
   'summaries',
   'title',
@@ -250,6 +253,7 @@ function parseSettings(frontmatter: Record<string, unknown>): Partial<
     | 'isolate'
     | 'resident'
     | 'front'
+    | 'chapters'
     | 'fast'
     | 'summaries'
     | 'denyTools'
@@ -269,6 +273,7 @@ function parseSettings(frontmatter: Record<string, unknown>): Partial<
     isolate,
     resident,
     front,
+    chapters,
     fast,
     summaries,
     denyTools,
@@ -297,6 +302,8 @@ function parseSettings(frontmatter: Record<string, unknown>): Partial<
   if (resident !== undefined && typeof resident !== 'boolean')
     throw new Error('resident must be a boolean')
   if (front !== undefined && typeof front !== 'boolean') throw new Error('front must be a boolean')
+  if (chapters !== undefined && chapters !== 'continue' && chapters !== 'fresh')
+    throw new Error('chapters must be continue or fresh')
   if (fast !== undefined && typeof fast !== 'boolean') throw new Error('fast must be a boolean')
   if (summaries !== undefined && typeof summaries !== 'boolean')
     throw new Error('summaries must be a boolean')
@@ -314,6 +321,7 @@ function parseSettings(frontmatter: Record<string, unknown>): Partial<
     ...(isolate ? { isolate: isolate } : {}),
     ...(resident !== undefined ? { resident: resident } : {}),
     ...(front !== undefined ? { front } : {}),
+    ...(chapters === undefined ? {} : { chapters }),
     ...(fast !== undefined ? { fast } : {}),
     ...(summaries !== undefined ? { summaries } : {}),
     ...(denyTools !== undefined ? { denyTools } : {}),
@@ -600,6 +608,7 @@ export interface DefinitionFields {
   isolate?: 'none' | 'worktree'
   resident?: boolean
   front?: boolean
+  chapters?: 'continue' | 'fresh'
   fast?: boolean
   summaries?: boolean
   title?: string
@@ -640,6 +649,7 @@ export function serializeDefinition(
     ...(frontmatter.isolate === 'worktree' ? ['isolate: worktree'] : []),
     ...(frontmatter.resident !== undefined ? [`resident: ${frontmatter.resident}`] : []),
     ...(frontmatter.front ? ['front: true'] : []),
+    ...(frontmatter.chapters ? [`chapters: ${frontmatter.chapters}`] : []),
     ...(frontmatter.fast ? ['fast: true'] : []),
     ...(frontmatter.summaries === false ? ['summaries: false'] : []),
     ...(frontmatter.title ? [`title: ${scalar(frontmatter.title)}`] : []),
@@ -722,6 +732,8 @@ export async function saveOverlay(
     settings.push(`resident: ${form.resident ?? false}`)
   if ((form.front ?? false) !== (base.front ?? false))
     settings.push(`front: ${form.front ?? false}`)
+  if ((form.chapters ?? 'continue') !== (base.chapters ?? 'continue'))
+    settings.push(`chapters: ${form.chapters ?? 'continue'}`)
   if ((form.fast ?? false) !== (base.fast ?? false)) settings.push(`fast: ${form.fast ?? false}`)
   if ((form.summaries ?? true) !== (base.summaries ?? true))
     settings.push(`summaries: ${form.summaries ?? true}`)
