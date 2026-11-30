@@ -731,6 +731,8 @@ export async function createApi(
         if (request.method === 'GET' && imageRoute) {
           const id = parseConversationId(Number(imageRoute[1]))
           const entryId = parseEntryId(Number(imageRoute[2]))
+          if (!Number.isSafeInteger(id) || !Number.isSafeInteger(entryId))
+            throw new HttpError(404, 'Unknown image')
           const conversation = await harness.conversation(id, context)
           if (!conversation) throw new HttpError(404, 'Unknown conversation')
           const [entry] = (
@@ -742,7 +744,8 @@ export async function createApi(
             )
           ).items
           const block = entry && imageBlocks(entry)[Number(imageRoute[3])]
-          if (!block) throw new HttpError(404, 'Unknown image')
+          if (!block || !imageMimeTypes.includes(block.mimeType))
+            throw new HttpError(404, 'Unknown image')
           const bytes = Buffer.from(block.data, 'base64')
           response.writeHead(200, {
             'Content-Type': block.mimeType,

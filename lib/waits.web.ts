@@ -10,6 +10,7 @@ export type Wait =
 export type WaitFacts = {
   working?: boolean
   messages: readonly {
+    id?: number
     from: number | 'user' | 'remote'
     to: number | 'user' | 'remote'
     reply: boolean
@@ -21,21 +22,28 @@ export type WaitFacts = {
 
 const sentIndex = new WeakMap<
   WaitFacts['messages'],
-  Map<number | 'user' | 'remote', WaitFacts['messages'][number][]>
+  {
+    version: string
+    from: Map<WaitFacts['messages'][number]['from'], WaitFacts['messages'][number][]>
+  }
 >()
 
+const boardVersion = (messages: WaitFacts['messages']) =>
+  `${messages.length}:${messages.at(-1)?.id}`
+
 export function messagesFrom(messages: WaitFacts['messages'], id: number): WaitFacts['messages'] {
+  const version = boardVersion(messages)
   let index = sentIndex.get(messages)
-  if (!index) {
-    index = new Map()
+  if (index?.version !== version) {
+    index = { version, from: new Map() }
     for (const message of messages) {
-      const list = index.get(message.from)
+      const list = index.from.get(message.from)
       if (list) list.push(message)
-      else index.set(message.from, [message])
+      else index.from.set(message.from, [message])
     }
     sentIndex.set(messages, index)
   }
-  return index.get(id) ?? []
+  return index.from.get(id) ?? []
 }
 
 export function waitedOn(id: number, messages: WaitFacts['messages']): number[] {

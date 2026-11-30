@@ -27,6 +27,7 @@ it('serves tool-result images by URL in the view, ops and history, and the URL r
                 { type: 'text', text: 'PNG: shot.png' },
                 { type: 'image', data, mimeType: 'image/png' },
                 { type: 'image', data, mimeType: 'image/png' },
+                { type: 'image', data, mimeType: 'image/svg+xml' },
               ],
             },
           ],
@@ -56,9 +57,11 @@ it('serves tool-result images by URL in the view, ops and history, and the URL r
     expect(image.headers.get('cache-control')).toBe('private, max-age=31536000, immutable')
     expect(Buffer.from(await image.arrayBuffer())).toEqual(bytes)
     const missing = await fetch(
-      `${server.url}/api/conversations/${id}/entries/${entry.id}/images/2`,
+      `${server.url}/api/conversations/${id}/entries/${entry.id}/images/3`,
     )
     expect(missing.status).toBe(404)
+    const svg = await fetch(`${server.url}/api/conversations/${id}/entries/${entry.id}/images/2`)
+    expect(svg.status).toBe(404)
 
     const stored = (await server.root.context(context)).entries.at(-1)!
     expect(JSON.stringify(stored)).toContain(data)
