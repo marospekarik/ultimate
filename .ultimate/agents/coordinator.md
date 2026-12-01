@@ -2,7 +2,7 @@
 name: coordinator
 description: Coordinates one feature for @ultimate (Claude Code Sonnet 5.5, high thinking)
 family: lead
-addTools: []
+addTools: [antigravity]
 skills:
   - adopt-ultimate-setup
   - cross-project-e2e
