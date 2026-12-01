@@ -31,7 +31,6 @@ export const Subagents = defineDoc<{
       agent: string
       definition?: string
       background: boolean
-      reported: EntryId[]
     }
   >
   actions: Record<
@@ -42,8 +41,7 @@ export const Subagents = defineDoc<{
       answer?: EntryId
       /**
        * Unset while delivering; then `done`, `unanswered` (stopped by the parent), `interrupted` (stopped in the
-       * child), `failed` (a run failure the `ChildFailures` provider holds, or a delivery error) or `given-up` (the
-       * provider reported that failure instead of retrying it: final).
+       * child) or `failed` (a run failure the `ChildFailures` provider holds, or a delivery error).
        */
       status?: string
     }
@@ -117,19 +115,12 @@ export type SubagentsService = {
     id: ConversationId,
     options: { definition: AgentDefinition; parentAgent: Agent; modelRuntime: ModelRuntime },
   ) => Promise<void>
-  /** Inside `tx`, mark `parent`'s latest action on `child` `given-up` if it holds a failed run: reported, not retried. */
-  giveUp(tx: Tx, parent: ConversationId, child: ConversationId): Promise<void>
 }
 export type ChildFailuresService = {
   /** Whether a child input that ended unanswered for `reason` is the provider's to retry or report. */
   holds(reason: string): boolean
   /** Whether `input` is a continuation the provider submitted to retry a failed run. */
   continues(input: SubmissionRecord): boolean
-  /**
-   * In how many ms the provider continues a run by itself whose input ended unanswered for `reason` with `detail` (the
-   * error text), or `undefined` when it reports that failure instead.
-   */
-  continuesIn(reason: string, detail: unknown): number | undefined
   /** Inside `tx`, the provider's tasks on `parent` that may still continue `child`, with each one's request ID. */
   continuations(
     tx: Tx,

@@ -24,9 +24,11 @@ import {
 import type { ActionContext } from '../../server/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { Branches, WorkspacesApi } from '../workspaces/api.ts'
-import { ChildFailures, Standing, SubagentsApi } from '../subagents/api.ts'
+import { Standing, SubagentsApi } from '../subagents/api.ts'
 import { LineageApi, Replies } from '../lineage/api.ts'
-import { Judgements, Messages, MessagesApi, MessageSent } from './api.ts'
+import { Concluded, ConversationsApi } from '../conversations/api.ts'
+import { append } from './log.ts'
+import { Messages, MessagesApi, MessageSent } from './api.ts'
 import { gist, openQuestion, openQuestionsNote, questionsParameter } from './questions.ts'
 import { callerOf } from './caller.shared.ts'
 import { AskAnswers, answerText } from './answer.ts'
@@ -35,33 +37,14 @@ import { CallerAction, SettleAction } from './refs.ts'
 import type { Via } from './refs.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { imagesParameter } from '../../lib/images.ts'
-import {
-  isFront,
-  owed,
-  parentOf,
-  resolveRecipient,
-  Serving,
-  Started,
-  starterOf,
-} from './addresses.ts'
-import { Concluded } from '../conversations/api.ts'
-import { dropped } from './outcomes.ts'
-import { delivery, reconcileOutputs, retireOutput, settle, submitOutput } from './delivery.ts'
+import { isFront, parentOf, Started, starterOf } from './addresses.ts'
+import { delivery } from './delivery.ts'
 import { receiptOf, send } from './send.ts'
 import type { Device } from '../../shared/events.ts'
 import type { Context } from '@earendil-works/chord/context'
-import { branchesConcluded, inputsFrom, route, working } from './route.ts'
-import { isOwed } from '../../lib/message-state.shared.ts'
-import {
-  dismissTell,
-  projectsSection,
-  remoteAction,
-  remoteReplyAction,
-  tellTask,
-  tell,
-} from './remote.ts'
+import { route, working } from './route.ts'
+import { projectsSection, remoteAction, tellTask, tell } from './remote.ts'
 import { branchTool } from './branch.ts'
-import { remoteProgress } from './progress.ts'
 import { safeToRerun } from '../../lib/replay.ts'
 
 const EVENTS_PER_PAGE = 5000
@@ -84,7 +67,7 @@ const EndRun = defineTask<null, { phase: 'end' }, { terminate: true }>({
     runtime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), ctx),
 })
 export { gist, openQuestionsNote } from './questions.ts'
-export const docs = [Messages, Started, Serving, Judgements]
+export const docs = [Messages, Started]
 
 async function openMessage(host: ExtensionHost, messageId: number, ctx: Context) {
   const log = await host.harness().snapshot(Messages, ROOT_CONVERSATION_ID, ctx)
@@ -213,15 +196,6 @@ export const actions = {
     if (conversationId === undefined) throw new Error("Only @ultimate settles the user's questions")
     const standing = await host.harness().snapshot(Standing, ROOT_CONVERSATION_ID, ctx)
     const settler = conversationId
-    const log = await host.harness().snapshot(Messages, ROOT_CONVERSATION_ID, ctx)
-    if (log?.messages.some((m) => m.id === messageId && m.to === 'remote')) {
-      if (standing?.ultimate === undefined || settler !== standing.ultimate)
-        throw new Error("Only @ultimate settles the user's questions")
-      if (!closing) throw new Error('A request to another project closes only with dismiss: true')
-      return {
-        id: await dismissTell(host, standing.ultimate, messageId as number, text.trim(), ctx),
-      }
-    }
     if (settler !== standing?.ultimate) {
       const asker = (await openMessage(host, messageId as number, ctx)).from
       const frontSettlesOwnOrStartedBranchQuestion =
@@ -241,9 +215,7 @@ export const actions = {
         : await answer(host, messageId as number, text.trim(), ctx, { via: { via, settler } }),
     }
   }),
-  remoteProgress,
   remote: remoteAction,
-  remoteReply: remoteReplyAction,
   async addresses(_args: unknown, { host }: ActionContext) {
     const agents = await host.need(SubagentsApi).residents(BACKGROUND_CONTEXT)
     const index = await host.harness().snapshot(Standing, ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
@@ -262,51 +234,50 @@ export const actions = {
   },
 }
 
-export const pollActions = ['remoteProgress']
-export const userActions = ['remote', 'remoteReply']
+export const userActions = ['remote']
 export default function messages(host: ExtensionHost) {
   host.need(LineageApi)
   host.need(SubagentsApi)
   host.need(WorkspacesApi)
-  host.want(ChildFailures)
-  host.onOpen(() => host.harness().commit((tx) => reconcileOutputs(host, tx), BACKGROUND_CONTEXT))
-
   host.react(
-    'branch-owner-concluded',
+    'concluded-by-another',
     [Concluded],
-    async (tx, event) => {
-      if (!Concluded.is(event)) return
-      await branchesConcluded(host, tx, event.data.conversations, event.data.by, event.id)
+    async (tx, { data }) => {
+      const concluded = await host.need(ConversationsApi).concludedIn(tx)
+      const reports = []
+      for (const id of data.conversations) {
+        const by = (await tx.doc(Started, id)).by
+        if (by !== undefined && ![by, id, 'landing'].includes(data.by) && !concluded.has(by))
+          reports.push({ id, by })
+      }
+      const who = data.by === 'user' ? 'the user' : `#${data.by}`
+      for (const { id, by } of reports) {
+        const message = await append(tx, {
+          from: id,
+          to: by,
+          text: `Failed: #${id} was concluded by ${who}. If its work still matters, read it with ultimate.entries(${id}) and start a new branch.`,
+          reply: false,
+          state: 'sent',
+          report: true,
+        })
+        await tx.createTask(
+          delivery(host),
+          { message, steer: false, note: false, fromLabel: `#${id}`, toLabel: `#${by}` },
+          {
+            conversationId: ROOT_CONVERSATION_ID,
+            ownership: { kind: 'conversation' },
+            background: true,
+          },
+        )
+      }
     },
     { from: 'now' },
   )
-
   host.implement(Branches, {
     starter: (id, ctx) => starterOf(host, id, ctx),
     working: (tx, id) => working(tx, id),
-    reserveLanding: async (tx, id, result) => {
-      const { owners } = await tx.doc(Serving, ROOT_CONVERSATION_ID)
-      const reservation = `landing:${result}` as const
-      for (const { owner, pending } of Object.values(owners))
-        if (owner.kind === 'branch' && owner.id === id && !pending.includes(reservation))
-          pending.push(reservation)
-    },
-    retireLanding: async (tx, result) => {
-      const by = (await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate
-      if (by !== undefined)
-        await retireOutput(host, tx, by, `landing:${result}`, 'The landing card was not delivered')
-    },
-    submitLanding: async (tx, to, input, id, result) => {
-      await submitOutput(host, tx, to, input, { kind: 'branch', id }, `#${id}`, `landing:${result}`)
-    },
   })
   host.implement(Replies, {
-    replied: async (from, to, entry, ctx) =>
-      Boolean(
-        (await host.harness().snapshot(Messages, ROOT_CONVERSATION_ID, ctx))?.messages.some(
-          (m) => m.from === from && m.to === to && m.answer === entry,
-        ),
-      ),
     messaged: async (from, after) => {
       const found = new Set<ConversationId>()
       for (let since = after; ;) {
@@ -338,44 +309,25 @@ export default function messages(host: ExtensionHost) {
     dismiss: (messageId, ctx, device, call) => dismiss(host, messageId, ctx, { device, call }),
     send: (from, input, requestId, ctx) => send(host, from, input, ctx, { requestId }),
     tell: (from, input, ctx) => tell(host, from, input, ctx),
-    owed: (tx, to, automation) => owed(host, tx, to, automation),
-    submitFire: (tx, to, input, { id, name }) =>
-      submitOutput(host, tx, to, input, { kind: 'automation', id }, `automation ${id} "${name}"`),
-    dropped: (tx, id, source, why) => dropped(host, tx, { kind: 'automation', id }, source, why),
     answerText,
   })
-  const observeRun = async (
-    conversationId: ConversationId,
-    generation: TaskId,
-    ctx: Context,
-    terminated = false,
-  ) => {
+  const observeRun = async (conversationId: ConversationId, generation: TaskId, ctx: Context) => {
     const harness = host.harness()
-    let by = (await harness.snapshot(Started, conversationId, ctx))?.by
-    const standing =
-      by === undefined ? await harness.snapshot(Standing, ROOT_CONVERSATION_ID, ctx) : undefined
-    const down =
-      by === undefined &&
-      (standing?.ultimate === conversationId ||
-        (await isFront(host, standing, conversationId, ctx)))
-    if (down) by = conversationId
-    if (by === undefined || (down && terminated)) return
+    const by = (await harness.snapshot(Started, conversationId, ctx))?.by
+    if (by === undefined) return
     await harness.commit(async (tx) => {
       const started = await tx.doc(Started, conversationId)
       const generationObserverAlreadyCreated =
         started.yielded !== undefined && started.yielded >= generation
       if (generationObserverAlreadyCreated) return
-      if (!terminated) started.yielded = generation
+      started.yielded = generation
       const after = started.lastRoute
       started.lastRoute = await tx.createTask(
         route(host),
         {
           generation: generation as TaskId<GenerationResult>,
-          inputs: terminated
-            ? []
-            : [...((await tx.doc(LiveDoc, conversationId)).run?.inputs ?? [])],
+          inputs: [...((await tx.doc(LiveDoc, conversationId)).run?.inputs ?? [])],
           by,
-          ...(down ? { down } : {}),
           ...(after !== undefined ? { after } : {}),
         },
         {
@@ -386,32 +338,9 @@ export default function messages(host: ExtensionHost) {
       )
     }, ctx)
   }
-  const answersBranch = async (
-    input: { to: string; reply?: boolean },
-    from: ConversationId,
-    callId: string,
-    ctx: Context,
-  ) => {
-    const branch = await resolveRecipient(host, input.to, from, ctx)
-    if (typeof branch !== 'number') return { alone: false }
-    return host.harness().commit(async (tx) => {
-      const run = await inputsFrom(host, tx, from, branch)
-      const log = await tx.doc(Messages, ROOT_CONVERSATION_ID)
-      const paysRequest = log.messages.some((m) => m.from === branch && m.to === from && isOwed(m))
-      if (paysRequest || input.reply === true || !run.ends) return { alone: run.alone }
-      const newestFirst = (await tx.scanEntries({ conversationId: from }, 200)).items
-      const routed = callerOf(newestFirst.toReversed(), callId)?.id
-      return { alone: true, ...(routed === undefined ? {} : { routed }) }
-    }, ctx)
-  }
-  const terminateRun = async (conversationId: ConversationId, ctx: Context) => {
-    const run = (await host.harness().snapshot(LiveDoc, conversationId, ctx))?.run
-    if (run) await observeRun(conversationId, run.taskId, ctx, true)
-    return { terminate: true as const }
-  }
   return defineExtension({
     name: 'messages',
-    tasks: [delivery(host), route(host), settle(host), tellTask(host), EndRun],
+    tasks: [delivery(host), route(host), tellTask(), EndRun],
     hooks: [
       hook(GenerationTask, {
         // Pi upstream: @earendil-works/pi-durable@1.7.0 — patched transactional beforeInput hook.
@@ -458,22 +387,17 @@ export default function messages(host: ExtensionHost) {
         if (!input.agent.tools.some((tool) => tool.name === 'message')) return undefined
         const parent = await parentOf(host, input.conversationId, ctx)
         if (parent !== undefined)
-          return `Use message only to update #${parent}, the conversation that started you, while you work; your final answer reaches it anyway. One-way updates (reply: false) reach #${parent} as notes it reads with its next input; ask with reply: true when you need its answer to continue.`
+          return `Use message only to update #${parent}, the conversation that started you, while you work; your final answer reaches it anyway as your report. Updates reach #${parent} as notes it reads with its next input. When you need its decision to continue, end your run with the question as your final answer.`
         const agents = await host.need(SubagentsApi).residents(ctx)
         const starter = await starterOf(host, input.conversationId, ctx)
         const upward =
           starter === undefined
             ? ''
-            : ` #${starter} started you: when you stop with nothing under way (no subagent, landing or reply pending), your final answer goes to it and wakes it; while work is under way, or when it is only back-and-forth with the user in your conversation (not a decision, result, blocker or request for #${starter}), it arrives as a note, and so do your one-way messages to it.`
+            : ` #${starter} started you: when you stop with nothing under way (no subagent or landing pending), your final answer goes to it and wakes it; while work is under way it arrives as a note, and so do your messages to it.`
         const asking = input.agent.tools.some((tool) => tool.name === ASK)
           ? ' Your final answer is what the user reads in your conversation; to ask them a decision, call ask, which is your final answer.'
           : ''
-        const branchAnswer =
-          (await host.harness().snapshot(Standing, ROOT_CONVERSATION_ID, ctx))?.ultimate ===
-          input.conversationId
-            ? ' Except: when the reply, report or note of one branch you started is all that woke your run and you have nothing for the user, answer it with message to that branch alone in its round: that is your answer, it ends your run and stays out of the user’s view.'
-            : ''
-        return `Use message to contact #id or @name.${asking} Messages wake their recipient; its answer returns as a reply and wakes you. End your turn instead of waiting. A one-way message (reply: false) gets no answer; use reply: true when you need one. Inputs identify their sender; answer here and your answer is sent to the sender automatically; do not use message to reply.${branchAnswer} A message to an agent whose message you still owe an answer becomes that answer and ends your run; use it only to attach images.${upward}\n${agents.map((a) => `@${a.name} — ${a.description}`).join('\n')}`
+        return `Use message to contact #id or @name.${asking} A message is one-way: it steers or queues the recipient's work, and no answer comes back from it. A subagent or branch you started answers with its report when it stops. Each input says where your final answer goes; when it says your answer is not sent and the sender needs to hear from you, message it.${upward}\n${agents.map((a) => `@${a.name} — ${a.description}`).join('\n')}`
       }),
 
       section('projects', async (input, ctx) => {
@@ -489,7 +413,7 @@ export default function messages(host: ExtensionHost) {
       defineTool({
         name: 'message',
         description:
-          'Send a message to another agent, #id or @name; it does not wait for the recipient to answer. A busy recipient gets it after its current run, or during it with steer: true (the default for @ultimate, fronts and your own subagents). images forwards screenshots or other images from your conversation. To an agent whose message you owe an answer, or as @ultimate to a branch whose reply or note alone woke your run, it is that answer and ends your run (unless sent from codemode or beside other calls in its tool round). The user reads your final answer; ask them a decision with ask.',
+          'Send a one-way message to another agent, #id or @name: it steers or queues its work, and no answer comes back from it. A busy recipient gets it after its current run, or during it with steer: true (the default for @ultimate, fronts and your own subagents). images forwards screenshots or other images from your conversation. The user reads your final answer; ask them a decision with ask.',
         parameters: obj({
           to: str(),
           text: str({ minLength: 1 }),
@@ -510,66 +434,32 @@ export default function messages(host: ExtensionHost) {
         async execute(input, api, ctx) {
           if (input.to === 'user')
             throw new Error(
-              'Write to the user in your final answer; it also reaches whoever woke you. To ask them a decision, call ask.',
+              'Write to the user in your final answer. To ask them a decision, call ask.',
             )
-          type Run = { alone: boolean; routed?: number }
-          const run: Run =
-            (await api.memo<Run>('run', ctx)) ??
-            (await api.memo<Run>(
-              'run',
-              await answersBranch(input, api.conversationId, api.callId, ctx),
-              ctx,
-            ))
-          const routed = run.routed === undefined ? undefined : parseEntryId(run.routed)
-          const sendOnce = async () =>
-            api.memo(
+          const id =
+            (await api.memo<number>('message-id', ctx)) ??
+            (await api.memo(
               'message-id',
               await send(
                 host,
                 api.conversationId,
                 {
                   ...input,
-                  ...(routed === undefined ? {} : { reply: false }),
                   images:
                     typeof input.images === 'number' ? parseEntryId(input.images) : input.images,
                 },
                 ctx,
-                {
-                  taskId: api.taskId,
-                  callId: api.callId,
-                  ...(routed === undefined ? {} : { routed }),
-                  ...((
-                    await host.harness().snapshot(LiveDoc, api.conversationId, ctx)
-                  )?.tools?.some((slot) => slot.name === ASK)
-                    ? { besideAsk: true as const }
-                    : {}),
-                },
+                { taskId: api.taskId, callId: api.callId },
               ),
               ctx,
-            )
-          const id = (await api.memo<number>('message-id', ctx)) ?? (await sendOnce())
-          const sent = (await host
-            .harness()
-            .snapshot(Messages, ROOT_CONVERSATION_ID, ctx))!.messages.find(
-            (message) => message.id === id,
-          )
-          if (sent?.re !== undefined && run.alone)
-            return {
-              output: [{ type: 'text', text: `Sent as your answer to message ${sent.re}.` }],
-              control: await terminateRun(api.conversationId, ctx),
-            }
-          if (sent?.routed !== undefined)
-            return {
-              output: [{ type: 'text', text: `Message ${id} sent as your answer to its input.` }],
-              control: await terminateRun(api.conversationId, ctx),
-            }
+            ))
           return { output: [{ type: 'text', text: `Message ${id} sent.` }] }
         },
       }),
       defineTool({
         name: ASK,
         description:
-          'Ask the user a decision or an approval with an answer card. text explains, questions decide. It is your final answer: the run ends after this tool round, and the text also reaches whoever woke you. images forwards screenshots from your conversation. Their answer arrives as your next input.',
+          'Ask the user a decision or an approval with an answer card. text explains, questions decide. It is your final answer: the run ends after this tool round, and the text also goes where your final answer goes. images forwards screenshots from your conversation. Their answer arrives as your next input.',
         parameters: obj({
           text: str({ minLength: 1 }),
           questions: questionsParameter,

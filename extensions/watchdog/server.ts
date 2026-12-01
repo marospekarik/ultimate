@@ -23,7 +23,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { rateLimited, weeklyLimit } from '../../lib/rate-limit.ts'
 import { Messages } from '../messages/api.ts'
 import type { Message } from '../messages/api.ts'
-import { ChildFailures, Standing, SubagentsApi } from '../subagents/api.ts'
+import { ChildFailures, Standing } from '../subagents/api.ts'
 import { Roots, Tally } from '../lineage/api.ts'
 import { Branches } from '../workspaces/api.ts'
 import { WatchdogApi } from './api.ts'
@@ -256,7 +256,6 @@ type WatchdogInput = Failure & {
 }
 
 export default function watchdog(host: ExtensionHost) {
-  const subagents = host.need(SubagentsApi)
   const Watchdog = defineTask<
     WatchdogInput,
     { phase: 'wait' } | { phase: 'retry' } | { phase: 'report' },
@@ -347,7 +346,6 @@ export default function watchdog(host: ExtensionHost) {
           })
           reported.failures.sort((a, b) => b.at - a.at)
           reported.failures.splice(FAILURE_LIMIT)
-          await subagents.giveUp(tx, recipient, conversation)
           return terminal
         }, ctx)
       },
@@ -475,10 +473,6 @@ export default function watchdog(host: ExtensionHost) {
   host.implement(ChildFailures, {
     holds: (reason) => reportedReasons.includes(reason),
     continues: (input) => continuedFailure(input) !== undefined,
-    continuesIn: (reason, detail) =>
-      reason === 'model_error' && typeof detail === 'string' && diagnose(detail).temporary
-        ? retryDelay(0)
-        : undefined,
     continuations: async (tx, parent, child) => {
       const continuations = []
       let cursor: Cursor | undefined

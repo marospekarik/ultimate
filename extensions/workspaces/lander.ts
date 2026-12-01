@@ -25,6 +25,7 @@ import { quoteMentions } from '../../lib/mentions.ts'
 import { formatDuration } from '../../lib/format.shared.ts'
 import { runGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import { landingWeight } from '../../lib/token-weight.ts'
+import { formatStaleRef, projectFiles, staleRefs, touchedBy } from '../../lib/stale-refs.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { CheckRan, SubmissionFailed, SubmissionLanded } from './api.ts'
 import { decidePolls, parsePr, realGh } from './pr.ts'
@@ -111,6 +112,7 @@ const starterLine = (
     ...(outcome.reason ? [outcome.reason] : []),
     ...(outcome.needsRestart ? [restartBadge(outcome)] : []),
     ...(outcome.flaky?.length ? [`flaky: ${outcome.flaky.join(', ')}`] : []),
+    ...(outcome.refs?.length ? [`${outcome.refs.length} stale references`] : []),
   ]
     .join(' · ')
     .replace(/\s*\n\s*/g, ' ')
@@ -350,6 +352,7 @@ type CheckedIntegration = {
   base: string
   integrated: string
   flaky: string[]
+  refs?: string[]
 }
 const landedOutcome = (landed: Landed): LanderOutcome => ({
   outcome: 'landed',
@@ -358,6 +361,7 @@ const landedOutcome = (landed: Landed): LanderOutcome => ({
   commits: landed.commits,
   paths: landed.paths,
   flaky: landed.flaky,
+  ...(landed.refs?.length ? { refs: landed.refs } : {}),
   ...(landed.weight ? { weight: landed.weight } : {}),
 })
 type CommittedDeliveryDecision = {
@@ -388,7 +392,6 @@ type State =
   | { phase: 'poll' }
   | UnderwayReportPhase
   | CommittedDeliveryDecision
-  | { phase: 'card-failed'; error: string }
   | ConcludedBranchRelease
 
 export async function hasPendingLanderReport(tx: Tx, index: WorkspaceIndex, id: ConversationId) {
@@ -401,18 +404,6 @@ export async function hasPendingLanderReport(tx: Tx, index: WorkspaceIndex, id: 
   return false
 }
 
-export async function activeLandingCards(tx: Tx, index: WorkspaceIndex) {
-  const results: string[] = []
-  for (const taskId of Object.values(index.landers)) {
-    const state = (await tx.task(taskId))?.state
-    if (!state || state.status === 'terminal') continue
-    const checkpoint = state.checkpoint as State | undefined
-    if (checkpoint?.phase === 'deliver' && checkpoint.concluded && checkpoint.starter !== undefined)
-      results.push(checkpoint.id)
-  }
-  return results
-}
-
 export function createLander(
   host: Host,
   Workspaces: ConversationDocToken<WorkspaceIndex>,
@@ -421,9 +412,6 @@ export function createLander(
     starter: (id: ConversationId, context: Context) => Promise<ConversationId | undefined>
     working: (tx: Tx, id: ConversationId) => Promise<boolean>
     conclude: (tx: Tx, id: ConversationId) => Promise<void>
-    reserveLanding: import('./api.ts').BranchesService['reserveLanding']
-    retireLanding: import('./api.ts').BranchesService['retireLanding']
-    submitLanding: import('./api.ts').BranchesService['submitLanding']
     release: (id: ConversationId, context: Context) => Promise<unknown>
   },
   limits: CheckLimits = defaultCheckLimitsSeconds,
@@ -596,6 +584,7 @@ export function createLander(
               : `had nothing new to land on ${entry.target}.`,
             ...(landed.commits.length ? [`Commits:\n${landed.commits.join('\n')}`] : []),
             ...landed.flaky.map((command) => `Flaky: ${command}`),
+            ...(landed.refs ?? []).map((ref) => `Stale reference: ${ref}`),
           ].join('\n')
         const fail = async (reason: string, output?: string, hint?: string, load?: string) => {
           const landed = await recordedFirstFastForward()
@@ -995,13 +984,17 @@ export function createLander(
                 `${await git(path, 'log', '--oneline', '-3')}\n${await git(path, 'status', '--short')}`.trim(),
                 'Submit again.',
               )
+            const refs = touchedBy(
+              staleRefs(path, await projectFiles(path)),
+              lines(await git(path, 'diff', '--name-only', base, 'HEAD')),
+            ).map(formatStaleRef)
             checkedIntegration = await runtime.memo<CheckedIntegration>(
               `prepared:${id}:${attempt}`,
-              { base, integrated: mergedBeforeChecks.sha, flaky },
+              { base, integrated: mergedBeforeChecks.sha, flaky, refs },
               context,
             )
           }
-          const { base, integrated, flaky } = checkedIntegration
+          const { base, integrated, flaky, refs } = checkedIntegration
           if (settings.pr) return await openPullRequest(settings.pr, integrated)
           await step('fast-forwarding')
           let refused: string | undefined
@@ -1042,6 +1035,7 @@ export function createLander(
             commits: lines(await git(source, 'log', '--oneline', `${base}..${integrated}`)),
             paths: lines(await git(source, 'diff', '--name-only', base, integrated)),
             flaky,
+            ...(refs?.length ? { refs } : {}),
             ...(weight ? { weight } : {}),
           }
           let landed = firstFastForwardCandidate
@@ -1249,8 +1243,6 @@ export function createLander(
             } catch (error) {
               host.notice(`Not concluding #${branch} after landing: ${String(error)}`)
             }
-          if (concludedInThisCommit && starter !== undefined && starter !== branch)
-            await after.reserveLanding(tx, branch, id)
           return {
             status: 'running',
             checkpoint: {
@@ -1276,48 +1268,29 @@ export function createLander(
         } = task.state.checkpoint
         const entry = { kind: LanderReportEntry.kind, data: { id, outcome } }
         const content = `${headline}\nDiverged: ${outcome.divergence}\n${conclusionCommitted ? `#${conversationId} is concluded.` : `#${conversationId} still has work under way; it reports when it stops and is concluded once a run ends with nothing under way.`}`
-        try {
-          const to =
-            starter === undefined ? undefined : await runtime.conversation(starter, context)
-          await runtime.commit(async (tx) => {
-            if (to && conclusionCommitted)
-              await after.submitLanding(
-                tx,
-                to,
-                { type: 'input', content, entry, whenBusy: 'followUp', requestId: `lander:${id}` },
-                conversationId,
-                id,
-              )
-            else if (to)
-              await to.admit(tx, {
-                type: 'write',
-                requestId: `lander:${id}`,
-                entry: { ...entry, model: [{ role: 'user', content, timestamp: Date.now() }] },
-              })
-            else if (conclusionCommitted && starter !== undefined) await after.retireLanding(tx, id)
-            return {
-              status: 'running',
-              checkpoint: conclusionCommitted
-                ? { phase: 'release', conversationId }
-                : { phase: 'next' },
-            }
-          }, context)
-        } catch (error) {
-          if (runtime.signal.aborted || !conclusionCommitted || starter === undefined) throw error
-          await runtime.commit(async (tx) => {
-            await after.retireLanding(tx, id)
-            return {
-              status: 'running',
-              checkpoint: {
-                phase: 'card-failed',
-                error: error instanceof Error ? error.message : String(error),
-              },
-            }
-          }, context)
-        }
-      },
-      'card-failed': (task) => {
-        throw new Error(task.state.checkpoint.error)
+        const to = starter === undefined ? undefined : await runtime.conversation(starter, context)
+        await runtime.commit(async (tx) => {
+          if (to && conclusionCommitted)
+            await to.admit(tx, {
+              type: 'input',
+              content,
+              entry,
+              whenBusy: 'followUp',
+              requestId: `lander:${id}`,
+            })
+          else if (to)
+            await to.admit(tx, {
+              type: 'write',
+              requestId: `lander:${id}`,
+              entry: { ...entry, model: [{ role: 'user', content, timestamp: Date.now() }] },
+            })
+          return {
+            status: 'running',
+            checkpoint: conclusionCommitted
+              ? { phase: 'release', conversationId }
+              : { phase: 'next' },
+          }
+        }, context)
       },
       release: async (task, runtime, context) => {
         await after
@@ -1340,13 +1313,6 @@ export function createLander(
             item.state = 'queued'
             delete item.step
           }
-        const checkpoint = task.state.checkpoint
-        if (
-          checkpoint.phase === 'deliver' &&
-          checkpoint.concluded &&
-          checkpoint.starter !== undefined
-        )
-          await after.retireLanding(tx, checkpoint.id)
         return { status: 'terminal', outcome: { status: 'aborted' } }
       }, context),
   })

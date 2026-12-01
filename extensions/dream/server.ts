@@ -40,6 +40,8 @@ import {
 } from './refs.ts'
 import type { Ask, Prepared, RequestedEntry, Sleep, ToolStats } from './refs.ts'
 import { Next } from './next.ts'
+import { askWaits } from './types.shared.ts'
+import { DreamApi } from './api.ts'
 import { applySeed, buildSeed, SeedState, writeSeed } from './seed.ts'
 import { BuiltInDoc, builtInOf, DREAM_ASK, ensureAutomation, fired, PauseDoc } from './built-ins.ts'
 
@@ -611,6 +613,17 @@ export default function dream(host: ExtensionHost) {
       const next = await tx.doc(Next, ROOT_CONVERSATION_ID)
       const dreamedPreparedOrAsking = !!next.dream || !!next.prepared || !!next.ask
       return dreamedPreparedOrAsking && !!(await builtInOf(tx, id))
+    },
+  })
+  host.implement(DreamApi, {
+    waiting: async (ctx) => {
+      const ask = (await host.harness().snapshot(Next, ROOT_CONVERSATION_ID, ctx))?.ask
+      const ultimate = (await host.harness().snapshot(Standing, ROOT_CONVERSATION_ID, ctx))
+        ?.ultimate
+      const othersRunning = host
+        .conversations()
+        .filter((item) => item.busy && item.id !== ultimate).length
+      return askWaits(ask, othersRunning, Date.now()) ? 1 : 0
     },
   })
   host.react('dream-branch', [Branched], (tx, event) =>

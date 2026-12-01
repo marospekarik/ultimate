@@ -9,20 +9,11 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { obj } from '@earendil-works/pi-schema'
 import { defineDoc, defineExtension, defineTool, configure } from '@earendil-works/pi-durable'
 import { AgentDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import type {
-  Conversation,
-  ConversationId,
-  EntryId,
-  InputSubmissionDraft,
-  JsonObject,
-  SubmissionId,
-  TaskId,
-  Tx,
-} from '@earendil-works/pi-durable'
+import type { ConversationId, EntryId, JsonObject, TaskId, Tx } from '@earendil-works/pi-durable'
 import { context, prepareHarness } from '../../../server/harness.ts'
 import type { OpenHost } from '../../../server/harness.ts'
 import { Metadata } from '../../../server/metadata.ts'
-import { Profile, Standing } from '../../subagents/api.ts'
+import { Profile } from '../../subagents/api.ts'
 import { Workspaces } from '../../workspaces/workspaces.ts'
 import automations, { actions, Automations } from '../server.ts'
 import type { Automation } from '../server.ts'
@@ -126,9 +117,6 @@ async function fixture() {
         ? answer.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('')
         : ''
     },
-    owed: async () => ({}),
-    dropped: async () => {},
-    submitFire: (tx: Tx, to: Conversation, input: InputSubmissionDraft) => to.admit(tx, input),
   })
   provided.set('workspaces', { doc: Workspaces })
   const extension = automations(host as unknown as Parameters<typeof automations>[0])
@@ -160,7 +148,6 @@ async function fixture() {
     Object.values((await opened.harness.snapshot(Automations, context))?.automations ?? {})
   return {
     prepared,
-    provided,
     extension,
     disableDependency: () => {
       enabled = false
@@ -543,32 +530,6 @@ it('validates one trigger, project script scope and action targets before creati
     caller.id,
   )) as Automation
   expect(prompt.subscribers).toEqual([])
-})
-
-it("records the branches @ultimate's run read when it creates an ask automation", async () => {
-  // ultimate-eval #53: every ask create failed after createChild, as owed reads the run's submissions and a
-  // transaction cannot read tables after its first write.
-  const f = await fixture()
-  const ultimate = await f.opened.harness.createConversation(
-    { ownership: { kind: 'ownerless' } },
-    context,
-  )
-  await f.opened.harness.commit(async (tx) => {
-    ;(await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate = ultimate.id
-  }, context)
-  f.provided.set('messages', {
-    ...(f.provided.get('messages') as object),
-    owed: async (tx: Tx) => {
-      await tx.submission(1 as SubmissionId)
-      return { branches: [7] }
-    },
-  })
-  const a = (await f.action(
-    'create',
-    { name: 'Check back', ask: 'Watch the A/B' },
-    ultimate.id,
-  )) as Automation
-  expect(a.branches).toEqual({ ids: [7], by: ultimate.id })
 })
 
 it("starts the watcher in the project root, not in the creating branch's worktree", async () => {

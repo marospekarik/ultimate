@@ -48,17 +48,17 @@ const text = `Request from Ultimate's @ultimate (A/B before a core change lands)
 - Under test: <full sha> (<one line on the change>).
 - Baseline: <full sha> (main).
 - --scenario <the scenario from step 1>, default setup, --repeat 2 each.
-Reply with the run ids and their results when they are done.`
+When they are done, tell the run ids and their results back to Ultimate's @ultimate.`
 await tools.tell({ project: 'ultimate-eval', text })
 ```
 
-Then end the turn. The reply is the wait: ultimate-eval's "started" answer arrives as a note, the sidebar shows
-`waits on ultimate-eval · run 2/4`, and the result wakes you once (four runs take about 25 minutes). If ultimate-eval
-cannot answer (not running, its work dropped), a failed reply wakes you with the cause.
+Then end the turn. The tell is one-way: the result arrives later as ultimate-eval's own `tell` (four runs take about 25
+minutes). Nothing wakes you when its run dies before telling: when the next relevant input finds
+no result after about an hour, read the run files (step 3) and `pnpm eval ab --status <label>` there yourself.
 
 ## 3. Read the results
 
-Check the reply against the run files: list the newest runs and read each `result.json`:
+Check its tell against the run files: list the newest runs and read each `result.json`:
 
 ```sh
 cd ~/Projects/ultimate-eval/runs && ls -d 2026* | tail -6

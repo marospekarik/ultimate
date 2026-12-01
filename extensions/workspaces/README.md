@@ -88,7 +88,7 @@ below.
 `WorkspacesApi` (`api.ts`) exposes the records (`get`, `create`, `ready`, `discard`, `release`) and `land(id)`, which
 fast-forwards a worker's source to its clean tip for `subagent land`; it refuses moved or diverged targets and never
 rebases or pushes. Workspaces provides `conversations.release` and wants `workspaces.branches` (messages provides it):
-`starter`, `working`, and `reserveLanding`, `submitLanding`, `retireLanding` for the starter's landing wake.
+`starter` and `working`, for the starter's landing wake.
 
 Browser points (`landing-points.web.ts`): `workspaces.review` (opens a range in Review), `workspaces.landed-note` and
 `workspaces.landing-extras` (additions to a landing card).
@@ -123,6 +123,7 @@ For each submission it:
    tail. A failing check reruns once: passing then is flaky, with a note naming what failed first; failing again
    reports the machine's load (`load 21.7 on 12 cores` on the card, the five busiest processes in the report). A passed check records its last output line as `summary`; a failed run keeps its output tail in the
    log, so a flaky one can still be diagnosed.
+   Then it looks for stale references (below) and keeps those the landing touched as warnings.
 4. Fast-forwards the target in the source checkout. If the target moved meanwhile it starts again, at most three
    attempts.
 5. With `lander.push`, pushes (never forced); a rejection integrates again once, then is reported.
@@ -133,7 +134,7 @@ For each submission it:
    - A failure wakes the submitter (`workspaces.lander-report`), which fixes the cause and submits again.
    - A landing ends the branch's work. The report is a note in the submitter. A later commit concludes the branch
      unless work remains: a running background command, or messages' `working` (a run, queued input, a busy subagent,
-     an open reply-enabled message, a pending notify); a branch still under way is marked `landedOpen` instead. Next the starter gets the card cut to
+     an open request from another project, a pending notify); a branch still under way is marked `landedOpen` instead. Next the starter gets the card cut to
      one line plus the divergence: a waking input when that commit concluded the branch, else a note. A `landedOpen`
      branch is concluded when a later run ends with nothing under way, or else its starter wakes once with
      `workspaces.still-open`. A concluded branch's checkout is released. Roots and standing agents stay open; any later
@@ -145,6 +146,18 @@ ends before its report (say, faulted by a reload that changed the document) is r
 merge and checks, pushes `landed.sha` if the target still holds it, and reports the original landing. The extension
 restarts a missing or ended lander for every non-empty queue on open, on each reload and when a task of the previous
 code faults; a fault of the current code waits for the next submit, so a deterministic fault does not loop.
+
+### Stale references
+
+Every landing, in every project, warns about paths that no longer exist in the agents, skills and READMEs agents read
+(`lib/stale-refs.ts`): `AGENTS.md`, `agents/`, `skills/`, extension READMEs and the same under `.ultimate/`. A
+reference is a local Markdown link, or a backticked path whose first segment is a file or folder of the project (so
+`provider/model` stays quiet); fenced code is skipped. The lander keeps the warnings in files the landing changed or
+pointing at paths it changed, and shows them on the landing card and in the report, as `file:line`, the missing path
+and the fix. They never block a landing. `node scripts/refs.ts [project]` lists all of them; this repository's
+`pnpm check` runs it. A path meant not to exist (an example, something created later, outside the repository) goes on a
+line of `.ultimate/refs-ignore`, as written; a line naming a file accepts all its references. One file, no inline
+markers, so the exceptions of a project are reviewed in one place and the scanned Markdown stays clean.
 
 Settings (`.ultimate/settings.json`), both optional:
 `"lander": { "checks": ["pnpm check", [{ "command": "pnpm test", "timeout": 180 }, "pnpm test:e2e"]], "push": "origin" }`.

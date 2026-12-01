@@ -4,7 +4,7 @@ import { messagesFrom, waitsOn } from '../../lib/waits.web.ts'
 import type { Wait, WaitFacts } from '../../lib/waits.web.ts'
 import type { EntryRecord, ConversationId } from '@earendil-works/pi-durable'
 import { isOpen, isOwed, openQuestion } from '../../lib/message-state.shared.ts'
-import type { MessagesData, Message, Remote, RemoteProgress } from './refs.ts'
+import type { MessagesData, Message, Remote } from './refs.ts'
 import { MessageEntry, NoteEntry, ReplyEntry } from '../entries/refs.ts'
 import { LanderReportEntry } from '../workspaces/refs.ts'
 import { ASK } from './ask.shared.ts'
@@ -74,30 +74,13 @@ export function conversationState(
   return 'idle'
 }
 
-export function waitLabel(
-  wait: Wait | undefined,
-  primary?: number,
-  primaryWait?: Wait,
-  remote?: RemoteProgress,
-) {
+export function waitLabel(wait: Wait | undefined) {
   if (!wait) return undefined
-  const suffix =
-    remote?.reachable === false
-      ? ' · not running'
-      : remote?.progress
-        ? ` · ${remote.progress.label} ${remote.progress.index}/${remote.progress.total}`
-        : ''
   switch (wait.on) {
     case 'work':
       return 'working'
     case 'user':
       return 'waits on you'
-    case 'agent':
-      return wait.to === primary
-        ? `waits on @ultimate${primaryWait?.on === 'remote' ? ` → ${primaryWait.project}${suffix}` : ''}`
-        : `waits on #${wait.to}`
-    case 'remote':
-      return `waits on ${wait.project}${suffix}`
     case 'timer':
       return `waits on ${wait.name} · ${formatTime(wait.at)}`
   }
@@ -283,27 +266,10 @@ export function counterparts(
 export const answerTo = (messages: readonly Message[], question: Message) =>
   messages.find((m) => m.from === 'user' && m.re === question.id)
 
-export function openMessages(
-  messages: readonly Message[],
-  id: number,
-  branches: readonly {
-    id: number
-    starter?: number
-    working?: boolean
-  }[] = [],
-  automations?: WaitFacts['automations'],
-) {
-  const owedBranches = branches.filter((branch) => {
-    if (branch.starter !== id) return false
-    const wait = waitsOn(branch.id, { ...branch, messages, automations })
-    return wait?.on === 'agent' && wait.to === id
-  })
+export function openMessages(messages: readonly Message[], id: number) {
   return {
-    waiting: messages.filter((m) => m.from === id && isOwed(m)),
-    requests: messages.filter(
-      (m) => m.to === id && isOwed(m) && !owedBranches.some((b) => b.id === m.from),
-    ),
-    owed: owedBranches,
+    waiting: messages.filter((m) => m.from === id && typeof m.to !== 'number' && isOwed(m)),
+    requests: messages.filter((m) => typeof m.from !== 'number' && m.to === id && isOwed(m)),
     delivering: messages.filter((m) => m.from === id && m.state === 'sent'),
   }
 }

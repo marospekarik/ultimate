@@ -160,7 +160,6 @@ export function scheduler(
     if (!a || status === 'aborted') return
     const text = status === 'done' ? answer?.trim() || '(no answer)' : `Run failed: ${answer}`
     if (a.subscribers.length) await deliver(tx, a, `run:${runId}`, 'finished', text)
-    delete a.branches
   }
   async function fire(tx: Tx, a: Automation, firedAt: number, text = '') {
     if (await host.want(Hold)?.held(tx, a.id)) return { id: a.id }
@@ -177,7 +176,6 @@ export function scheduler(
         a.script.state = 'stopped'
         a.script.error = reason
       }
-      await host.need(MessagesApi).dropped(tx, a.id, `Automation ${a.id} "${a.name}",`, reason)
       const event = await host.emit(tx, Escalated, { id: a.id, reason })
       await deliver(tx, a, event.id, 'escalated', reason)
       return { id: a.id }
@@ -191,7 +189,6 @@ export function scheduler(
     const event = await host.emit(tx, Fired, { id: a.id, text, fire: a.fires })
     if (!a.prompt) {
       if (a.subscribers.length) await deliver(tx, a, event.id, 'fired', text)
-      delete a.branches
     }
     return result
   }

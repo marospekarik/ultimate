@@ -43,9 +43,8 @@ import self from '../../../self/server.ts'
 import codingTools from '../../../coding-tools/server.ts'
 import { BackgroundEndedEntry } from '../../../coding-tools/refs.ts'
 import messagesExtension from '../../../messages/server.ts'
-import { send as sendMessage } from '../../../messages/send.ts'
 import { Messages, MessagesApi } from '../../../messages/api.ts'
-import { Serving, Started } from '../../../messages/addresses.ts'
+import { Started } from '../../../messages/addresses.ts'
 import promptExtension, { order as promptOrder } from '../../../prompt/server.ts'
 import subagents from '../../../subagents/server.ts'
 import { Standing, Subagents } from '../../../subagents/api.ts'
@@ -867,11 +866,6 @@ it.concurrent('emits one landed event and notes the root once, across a replayed
     starter: async () => undefined,
     working: async () => false,
     conclude: async () => {},
-    reserveLanding: async () => {},
-    retireLanding: async () => {},
-    submitLanding: async (tx, to, input) => {
-      await to.admit(tx, input)
-    },
     release: async () => [],
   })
   const report = task.definition.phases.report
@@ -1139,23 +1133,8 @@ async function concluding() {
 
 it.concurrent('notes a clean landing without a branch run, concludes and releases it, and wakes its starter once across replay', async () => {
   const { f, id } = await concluding()
-  const asker = await f.opened.harness.createConversation(
-    { ownership: { kind: 'ownerless' } },
-    context,
-  )
-  const request = await f.opened.harness.commit(async (tx) => {
+  await f.opened.harness.commit(async (tx) => {
     ;(await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate = ROOT_CONVERSATION_ID
-    const log = await tx.doc(Messages, ROOT_CONVERSATION_ID)
-    const { owners } = await tx.doc(Serving, ROOT_CONVERSATION_ID)
-    const message = log.next++
-    const assignedBy = (await tx.appendEntry(ROOT_CONVERSATION_ID, { kind: 'test.request' })).id
-    owners[message] = {
-      request: { message, from: asker.id },
-      owner: { kind: 'branch', id },
-      assignedBy,
-      pending: [],
-    }
-    return message
   }, context)
   const workspace = (await f.service.get(id, context))!
   const task = f.service.Lander
@@ -1236,17 +1215,8 @@ it.concurrent('notes a clean landing without a branch run, concludes and release
     ).toContain('Commits:')
   }
   await checkReports()
-  const results = async () =>
-    (await messageLog(f)).filter((m) => m.to === asker.id && m.re === request)
-  await until(async () => (await results()).length === 1)
-  expect(await results()).toEqual([
-    expect.objectContaining({
-      text: expect.stringContaining(`Result of #${id}, which worked on your message ${request}`),
-    }),
-  ])
   await f.reopen()
   await checkReports()
-  expect(await results()).toHaveLength(1)
 })
 it.concurrent('keeps a landed branch and its checkout while a reply is under way and tells its starter', async () => {
   const { f, id } = await concluding()
@@ -1255,7 +1225,7 @@ it.concurrent('keeps a landed branch and its checkout while a reply is under way
     log.messages.push({
       id: log.next++,
       from: id,
-      to: ROOT_CONVERSATION_ID,
+      to: 'user',
       text: 'Review this?',
       at: 1,
       reply: true,
@@ -1319,6 +1289,34 @@ async function landedWhileBusy() {
 }
 const rootInputs = async (f: Awaited<ReturnType<typeof fixture>>, kind: string) =>
   (await f.opened.root.context(context)).entries.filter((entry) => entry.kind === kind)
+it.concurrent("keeps a landed branch open while it waits on a notify for a sibling's verification", async () => {
+  // Review of 0db0157: a notify must not hold back a branch's report, but a landing must not conclude the branch
+  // before the notify it waits on fires.
+  const { f, id } = await concluding()
+  await f.opened.harness.commit(async (tx) => {
+    ;(await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate = ROOT_CONVERSATION_ID
+  }, context)
+  const sibling = await f.opened.harness.createConversation(
+    { ownership: { kind: 'ownerless' } },
+    context,
+  )
+  const branch = (await f.opened.harness.conversation(id, context))!
+  await (
+    await branch.submit(
+      {
+        type: 'input',
+        content: `CALL ${JSON.stringify({ tool: 'notify', args: { id: sibling.id } })}`,
+      },
+      context,
+    )
+  ).wait(context)
+  await routed(f, id)
+  await f.service.submit(id, 'None', context)
+  await submitted(f, id)
+  await f.opened.root.waitForIdle(context)
+  expect(await concludedIds(f)).not.toContain(id)
+  expect((await f.service.get(id, context))?.landedOpen).toBeDefined()
+})
 it.concurrent('concludes a branch that landed while busy once its next run ends with nothing under way', async () => {
   const { f, id, open, branchRuns } = await landedWhileBusy()
   await f.opened.harness.commit(async (tx) => {
@@ -1330,32 +1328,6 @@ it.concurrent('concludes a branch that landed while busy once its next run ends 
   expect((await f.service.get(id, context))?.landedOpen).toBeUndefined()
   await until(async () => (await f.service.get(id, context))?.state === 'removed')
   expect(await rootInputs(f, 'workspaces.still-open')).toHaveLength(0)
-})
-it.concurrent('concludes a branch that landed while busy once a run ended by its message answer finishes', async () => {
-  const { f, id, open, branchRuns } = await landedWhileBusy()
-  await f.opened.harness.commit(async (tx) => {
-    const log = await tx.doc(Messages, ROOT_CONVERSATION_ID)
-    log.messages.find((m) => m.id === open)!.state = 'answered'
-    log.messages.push({
-      id: log.next++,
-      from: ROOT_CONVERSATION_ID,
-      to: id,
-      text: 'Anything left?',
-      at: 2,
-      reply: true,
-      state: 'delivered',
-    })
-  }, context)
-  f.prepared.registry.install(defineExtension({ name: 'test-writing' }))
-  await branchRuns(
-    `CALL ${JSON.stringify({ tool: 'message', args: { to: '#1', text: 'Nothing left.' } })}`,
-  )
-  expect(
-    JSON.stringify(
-      (await f.opened.harness.snapshot(Messages, ROOT_CONVERSATION_ID, context))!.messages.at(-1),
-    ),
-  ).toContain('Nothing left.')
-  expect(await concludedIds(f)).toContain(id)
 })
 it.concurrent('leaves a branch open when a newer submission was queued before the busy landing reported', async () => {
   const { f, id } = await concluding()
@@ -1399,37 +1371,6 @@ it.concurrent('leaves a branch open when a newer submission was queued before th
   expect(await concludedIds(f)).not.toContain(id)
   await writeFile(join(f.directory, 'go'), '')
   await submitted(f, id)
-})
-it.concurrent("gives the asker a landed branch's final reply instead of a lost-result notice", async () => {
-  const { f, id, open } = await landedWhileBusy()
-  const asker = await f.opened.harness.createConversation(
-    { ownership: { kind: 'ownerless' } },
-    context,
-  )
-  const request = await f.opened.harness.commit(async (tx) => {
-    const log = await tx.doc(Messages, ROOT_CONVERSATION_ID)
-    log.messages.find((m) => m.id === open)!.state = 'answered'
-    const { owners } = await tx.doc(Serving, ROOT_CONVERSATION_ID)
-    const message = log.next++
-    const assignedBy = (await tx.appendEntry(ROOT_CONVERSATION_ID, { kind: 'test.request' })).id
-    owners[message] = {
-      request: { message, from: asker.id },
-      owner: { kind: 'branch', id },
-      assignedBy,
-      pending: [],
-    }
-    return message
-  }, context)
-  await sendMessage(f.host, ROOT_CONVERSATION_ID, { to: `#${id}`, text: 'Anything left?' }, context)
-  await until(async () =>
-    (await messageLog(f)).some((m) => m.from === id && m.re !== undefined && m.state !== 'sent'),
-  )
-  await routed(f, id)
-  expect(await concludedIds(f)).toContain(id)
-  await until(async () => (await messageLog(f)).some((m) => m.to === asker.id && m.re === request))
-  expect((await messageLog(f)).find((m) => m.to === asker.id && m.re === request)).toMatchObject({
-    text: expect.stringContaining(`Result of #${id}`),
-  })
 })
 it.concurrent('wakes the starter once when a landed branch ends a run still busy', async () => {
   const { f, id, branchRuns } = await landedWhileBusy()

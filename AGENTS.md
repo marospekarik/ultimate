@@ -61,13 +61,13 @@ see [integration details](docs/worktrees.md#standing-permission-to-push-this-rep
   upstream attributions and real repo URLs are exempt.
 - `pnpm check` enforces import boundaries; see `lint/ultimate.ts` and `vite.config.ts`. It also runs `pnpm deps`,
   which prints the dependency graph between extensions (imports plus `need`/`want`) and fails on a cycle or on a
-  core-tier extension that depends on an optional one.
+  core-tier extension that depends on an optional one. Last, `scripts/refs.ts` warns, never fails, about paths in agents, skills, `AGENTS.md` and READMEs that no longer exist; the lander warns about those a landing touched in every project (workspaces README "Stale references").
 - Plain TypeScript, ESM, Node 26 runs `.ts` directly: erasable syntax only (no enums, namespaces, or parameter
   properties), relative imports end in `.ts`.
 - Core server/web contracts live in `shared/protocol.ts`; extension-local types live with their extension.
 - Pin `@earendil-works/*` packages to exact versions; Pi Durable is experimental.
 - Tests live with what they test: one extension's in `extensions/<name>/test/` (browser-side ones in `test/web/`, spawned-process ones in `test/e2e/` there), and the core's (`server/`, `shared/`, `lib/`, `web/`, scripts, lint) plus those that exercise several extensions together in the top-level `test/`, which also keeps the shared helpers and fixtures (`test/helpers.ts`). `pnpm test extensions/<name>/` runs one extension's fast tests, `pnpm test:e2e extensions/<name>/` its e2e tests; without a path each runs everything. An extension's `test/` folder is not part of the extension: saving a file there reloads nothing, and its imports are free of the extension import rules and stay out of `pnpm deps`.
-- Checks: `pnpm check` (format, lint, types) and the tests covering your change must pass before a commit. `pnpm test:affected [base]` (`scripts/test.ts`) runs those: the tests that import or name a changed file, every test of a changed extension and of the extensions that depend on it, and whole suites when a change reaches tests without an import (`server/`, `shared/`, `lib/`, `lint/`, `web/src/sdk/`, configs and the lockfile: both suites; the rest of `web/` and `scripts/`: e2e). The lander runs it on every landing; load tests run only in ultimate-eval. Runs of a quarter of a suite or more take a machine-wide lock, so only one runs at a time. Keep `pnpm test` fast: no real-time waits, no spawned processes (those go to a `test/e2e` folder), and fix or delete a flaky test rather than skipping it or raising its timeout. Lint enforces this with `ultimate/no-test-timeout` and `ultimate/no-real-wait-in-fast-tests` (`test/e2e` folders are exempt); justified exceptions need a `fast-test-reason:` comment. Use the real-deadline `until` from `test/helpers.ts` (`ultimate/no-local-test-polling`). Tests may break production rules when that makes them simpler and more robust: different rules apply to them.
+- Checks: `pnpm check` (format, lint, types) and the tests covering your change must pass before a commit. Agents run tests with the `test` tool (`extensions/tester`); bash refuses them without `testReason`. `pnpm test:affected [base]` (`scripts/test.ts`) runs those: the tests that import or name a changed file, every test of a changed extension and of the extensions that depend on it, and whole suites when a change reaches tests without an import (`server/`, `shared/`, `lib/`, `lint/`, `web/src/sdk/`, configs and the lockfile: both suites; the rest of `web/` and `scripts/`: e2e); an extension's Markdown outside `agents/` selects nothing, and its `.solid.tsx`, `.web.ts` and `.css` files select the production build test instead of the test that boots every extension. `--list` prints the selection, and the path behind a whole-suite run, without running it; `select()` returns it. The lander runs it on every landing; load tests run only in ultimate-eval. Runs of a quarter of a suite or more take a machine-wide lock, so only one runs at a time. Keep `pnpm test` fast: no real-time waits, no spawned processes (those go to a `test/e2e` folder), and fix or delete a flaky test rather than skipping it or raising its timeout. Lint enforces this with `ultimate/no-test-timeout` and `ultimate/no-real-wait-in-fast-tests` (`test/e2e` folders are exempt); justified exceptions need a `fast-test-reason:` comment. Use the real-deadline `until` from `test/helpers.ts` (`ultimate/no-local-test-polling`). Tests may break production rules when that makes them simpler and more robust: different rules apply to them.
 - Every user-visible result is designed, not dumped: status and outcomes (a subagent report, a landing, a failure) get a
   renderer that matches the existing cards (see `extensions/subagents/messages.solid.tsx`, `extensions/workspaces/log.solid.tsx`),
   never plain Markdown in a message. Look at the running app and recent screenshots first, write the expected look into
@@ -75,9 +75,12 @@ see [integration details](docs/worktrees.md#standing-permission-to-push-this-rep
 
 ## Review quality
 
-Rules about how agents behave live in prompts and agent definitions, not in code. Code checks protect only safety and
-invalid states: data loss, security, impossible states. Lint enforces only what the user explicitly asked for, and
-every lint message says why we don't want the pattern and what to do instead.
+Rules about how agents behave live in prompts and agent definitions, not in code. Code protects only against harm and
+quiet failure: data loss, security, silently wrong results, impossible states. A rare edge case that can only end in a
+loud error is handled by that error, with no code, test or review round of its own; every error names its fix, so the
+agent that hits it recovers by itself. Less code is the goal: every line is one more to keep track of. Lint enforces
+only what the user explicitly asked for, and every lint message says why we don't want the pattern and what to do
+instead.
 
 The code base is the example every agent copies, so it carries no exceptions to copy: fix the code rather than explain
 or excuse it. Code that exists only because of something outside it (an upstream bug, a provider quirk, an edge case
@@ -94,6 +97,7 @@ table once its mistake can no longer happen.
 | Contract files hold only documented contracts, named for their owner         | `ultimate/api-file-shape`, `ultimate/api-naming`                      |
 | Extension UI reaches the server only through the SDK                         | `ultimate/no-raw-stream`                                              |
 | No swallowed errors                                                          | `ultimate/no-silent-catch`                                            |
+| A rare case that fails loudly needs no code; every error names its fix       | the review team                                                       |
 | Product code explains itself; comments only document contracts               | `ultimate/no-comments`                                                |
 | A call is replay-safe only when a rerun cannot do harm                       | `ultimate/replay-safe-by-name`, `lib/replay.ts`                       |
 | Server work is a durable task, or says why a crash loses nothing             | `ultimate/no-unowned-work`, `lib/effect.ts`, `lib/errors.shared.ts`   |

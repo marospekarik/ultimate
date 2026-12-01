@@ -23,6 +23,32 @@ it('selects the full-app browser tests for a core-tier extension, and the skill 
   expect(selected).toContain('test/skills.test.ts')
 })
 
+// 73fd469 changed only an extension README and ran 31 extensions' tests and every boot for 122 s.
+it('selects nothing for an extension README, but an agent definition shipped in an extension still counts', async () => {
+  const readme = ['extensions', 'messages', 'README.md'].join('/')
+  expect(await selectByPath(process.cwd(), [readme])).toEqual([])
+  const agent = await selectByPath(process.cwd(), ['extensions/side-chat/agents/side-chat.md'])
+  expect(agent).toContain('extensions/side-chat/test/side-chat.test.ts')
+  expect(agent).toContain('test/e2e/disable-each.test.ts')
+})
+
+it('builds the bundle for a browser-only extension change, and boots every extension only for one a boot loads', async () => {
+  for (const path of [
+    'extensions/diagrams/mermaid.solid.tsx',
+    'extensions/automations/looks.web.ts',
+  ]) {
+    const browser = await selectByPath(process.cwd(), [path])
+    expect(browser).toContain('test/e2e/web-build.test.ts')
+    expect(browser).not.toContain('test/e2e/disable-each.test.ts')
+  }
+  for (const path of [
+    'extensions/sounds/server.ts',
+    'extensions/sounds/api.ts',
+    'extensions/sounds/command.ts',
+  ])
+    expect(await selectByPath(process.cwd(), [path])).toContain('test/e2e/disable-each.test.ts')
+})
+
 it('locks a run unless its filters select less than a quarter of the suite', async () => {
   expect(await locks('e2e', ['--root', '.'])).toBe(true)
   expect(await locks('e2e', ['e2e/'])).toBe(true)

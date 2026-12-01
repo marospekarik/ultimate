@@ -32,3 +32,5 @@ Review costs add up here. Size it to the change:
 - **Everything else** (`server/`, `shared/`, `bin/`, security, storage, large changes): use `reviewer`, which runs the full team.
 
 When review findings keep coming from machinery the branch itself added, propose a smaller design to @ultimate before patching the next race: the two-mic dictation design, and streaming dictation, which moved to an overlay after four rounds, both shrank that way.
+
+A finding about a rare case that already fails loudly with an error naming the fix gets no fix round and no test: list it in your report as a non-blocking note. Spend rounds only on data loss, security, silently wrong results, impossible states and quiet failures.

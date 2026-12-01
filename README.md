@@ -77,8 +77,7 @@ A project is a forest of conversation trees, like commit histories.
 - **State divergence.** Reports and `workspace submit` say how the result differs from the task as given: new
   agreements, a different approach or changed scope. Say "None" when it matches.
 - **Conclude** a conversation when its work is done; it stays readable and can be resumed. A branch whose submission
-  lands is concluded by the landing, unless work is still under way (a subagent, a reply it waits for, queued input, a
-  background command),
+  lands is concluded by the landing, unless work is still under way (a subagent, queued input, a background command),
   and whoever started it wakes with the landing card; such a branch is concluded when a later run ends with nothing
   under way, or its starter wakes once to conclude it. A failed submission wakes the branch to fix it and submit again.
 - **UI polish lands when the user says so.** For small look-and-feel work (an animation, a loading state, spacing,
@@ -219,8 +218,8 @@ The building blocks that make it possible:
   `{ "<machine>": { "<project>": "<url>" } }` ([Discovery and settings](docs/settings.md)).
 - **Reading:** codemode's `ultimate.conversations`, `entries`, `search`, `trace` and `doc` take `{ project }` and
   read another running instance read-only ([Codemode](extensions/codemode/README.md#other-projects)).
-- **Messaging:** `tools.tell({ project, text })` messages another project's @ultimate, and its answer comes back
-  as a reply ([Messages](extensions/messages/README.md#other-projects-ultimates)).
+- **Messaging:** `tools.tell({ project, text })` sends another project's @ultimate a one-way message; it answers,
+  if it does, with a `tell` of its own ([Messages](extensions/messages/README.md#other-projects-ultimates)).
 - **Watching:** the `status` action reports an instance's health, failures and extensions in one cheap call
   ([Status](extensions/status/README.md)).
 - **Reaching other machines:** the [Tailscale](extensions/tailscale/README.md) extension serves each instance on

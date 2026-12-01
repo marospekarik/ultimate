@@ -34,7 +34,6 @@ import {
   conversationState,
   conversationWait,
   emptyMessages,
-  useRemoteProgress,
   useUnderway,
   waitLabel,
   WaitTimers,
@@ -68,20 +67,6 @@ function useStates() {
   const primary = () => standing()?.ultimate
   const timers = useProvided(WaitTimers, () => null)
   const underway = useUnderway()
-  const primaryWait = createMemo(() => {
-    const id = primary()
-    if (id !== undefined)
-      return conversationWait(
-        { id, kind: 'primary', runState: overview()[id]?.runState, busy: underway(id) },
-        log(),
-        timers(),
-      )
-    return undefined
-  })
-  const remote = useRemoteProgress(() => {
-    const wait = primaryWait()
-    return wait?.on === 'remote' ? wait.project : undefined
-  })
   return (lane: Lane) => {
     const id = lane.conversation
     const own = summaries().get(id)
@@ -103,12 +88,7 @@ function useStates() {
         conversationState(facts, log(), timers()),
         overview()[id] !== undefined,
       ),
-      label: waitLabel(
-        conversationWait(facts, log(), timers()),
-        primary(),
-        primaryWait(),
-        remote(),
-      ),
+      label: waitLabel(conversationWait(facts, log(), timers())),
     }
   }
 }
