@@ -126,23 +126,25 @@ async function namingMatches(page: Page, selector: string, error: unknown): Prom
   const matches = page.locator(selector)
   const count = await matches.count()
   const shown = await Promise.all(
-    Array.from({ length: Math.min(count, 3) }, async (_, index) => {
-      const match = matches.nth(index)
-      const [snapshot, testId] = await Promise.all([
-        match.ariaSnapshot(),
-        match.getAttribute('data-testid'),
-      ])
-      return (
-        snapshot.split('\n')[0].replace(/^- /, '').slice(0, 120) +
-        (testId ? ` [test id ${testId}]` : '')
-      )
-    }),
+    Array.from({ length: Math.min(count, 5) }, (_, index) =>
+      matches
+        .nth(index)
+        .ariaSnapshot()
+        .then((snapshot) => snapshot.split('\n')[0].replace(/^- /, '').slice(0, 120)),
+    ),
   )
   throw new Error(
     [
-      `${JSON.stringify(selector)} matches ${count} elements; a step needs exactly one. Scope it with getByRole(role, {name}), getByTestId, or a container ('[data-entry-id="42"] button:has-text("Retry")'), or find the control with a ui query step. The matches:`,
-      ...shown.map((match, index) => `  ${index + 1}) ${match}`),
-      ...(count > shown.length ? [`  … and ${count - shown.length} more`] : []),
+      `${JSON.stringify(selector)} matches ${count} elements; a step needs exactly one. Pick one by its selector below, scope it to one card or panel ('[data-entry-id="42"] button:has-text("Retry")'), or find the control with a ui query step. The matches:`,
+      ...shown.map(
+        (match, index) =>
+          `  ${index + 1}) ${match}: ${JSON.stringify(`${selector} >> nth=${index}`)}`,
+      ),
+      ...(count > shown.length
+        ? [
+            `  … and ${count - shown.length} more: ${JSON.stringify(`${selector} >> nth=${shown.length}`)} to nth=${count - 1}`,
+          ]
+        : []),
     ].join('\n'),
   )
 }
@@ -211,12 +213,6 @@ export default function browserExtension(host: ExtensionHost) {
       }),
     ),
     height: opt(int({ minimum: 1, description: 'Viewport height in CSS pixels; default 900.' })),
-    touch: opt(
-      bool({
-        description:
-          'Emulate a touch phone or tablet: pointer: coarse, and a layout viewport that widens to fit a too-wide page as Android Chrome does.',
-      }),
-    ),
     timeoutMs: opt(
       int({ minimum: 1, description: 'Limit per step, load and capture; default 30000.' }),
     ),
@@ -256,7 +252,7 @@ export default function browserExtension(host: ExtensionHost) {
       defineTool({
         name: 'browser',
         description:
-          "Drive a fresh browser page; returns each step's outcome, then an image unless screenshot: false. width and height set the viewport (width: 375 for a phone); touch: true emulates a touch phone or tablet, and a {resize: [w, h]} step resizes without reloading (a fold, a rotation, a keyboard). Steps time out after 30 s. On an Ultimate page, drive controls with ui steps, not selectors: {ui: 'query', text} finds controls by label or row text with their ref, state and actions; {ui: 'act', steps: [{ref, action, args?}]} acts as the agent and returns what changed, e.g. [{ref: 'System', action: 'press'}]; {ui: 'snapshot'} lists up to 100 controls. send submits a prompt; until waits on state, never a guessed time: 'idle' (that conversation's turn done), 'quiet' (nothing busy, children included), {entry: kind} (the exact kind, like 'pi.assistant'), {event: name, where} or {ui: label, is?}. until fails after 10 s and reports what it saw; only a model turn ('idle', 'quiet', {entry: 'pi.assistant'}) takes a longer timeoutMs, at most 120000. click, fill, press and selector waits are for testing the interaction itself or non-ui-sdk pages; scope them to one card. eval reads what no control holds (transcript text, layout, styles), never to wait. Use this and the screenshot tool; never write ad hoc Playwright or Chromium scripts through bash.",
+          "Drive a fresh browser page; returns each step's outcome, then an image unless screenshot: false. Steps time out after 30 s. On an Ultimate page, drive controls with ui steps, not selectors: {ui: 'query', text} finds controls by label or row text with their ref, state and actions; {ui: 'act', steps: [{ref, action, args?}]} acts as the agent and returns what changed, e.g. [{ref: 'System', action: 'press'}]; {ui: 'snapshot'} lists up to 100 controls. send submits a prompt; until waits on state, never a guessed time: 'idle' (that conversation's turn done), 'quiet' (nothing busy, children included), {entry: kind} (the exact kind, like 'pi.assistant'), {event: name, where} or {ui: label, is?}. until fails after 10 s and reports what it saw; only a model turn ('idle', 'quiet', {entry: 'pi.assistant'}) takes a longer timeoutMs, at most 120000. click, fill, press and selector waits are for testing the interaction itself or non-ui-sdk pages; scope them to one card. eval reads what no control holds (transcript text, layout, styles), never to wait.",
         parameters: obj({
           ...base,
           steps: arr(
@@ -270,14 +266,6 @@ export default function browserExtension(host: ExtensionHost) {
                 }),
               }),
               obj({ press: str() }),
-              obj({
-                resize: arr(int({ minimum: 1 }), {
-                  minItems: 2,
-                  maxItems: 2,
-                  description:
-                    '[width, height]: resize the viewport without reloading, as a fold, a rotation or a touch keyboard does.',
-                }),
-              }),
               obj({ wait: str({ description: 'A selector to wait for.' }) }),
               obj({
                 eval: str({
@@ -364,10 +352,6 @@ export default function browserExtension(host: ExtensionHost) {
                 else if ('fill' in step)
                   await one(step.fill[0], page.locator(step.fill[0]).fill(step.fill[1]))
                 else if ('press' in step) await guard(page.keyboard.press(step.press))
-                else if ('resize' in step)
-                  await guard(
-                    page.setViewportSize({ width: step.resize[0], height: step.resize[1] }),
-                  )
                 else if ('wait' in step) await one(step.wait, page.locator(step.wait).waitFor())
                 else if ('send' in step || 'until' in step || 'ui' in step) {
                   const waitForLoadedSdk = () =>
@@ -478,7 +462,13 @@ export default function browserExtension(host: ExtensionHost) {
                     if ('error' in outcome) throw new Error(outcome.error.replace(/^Error: /, ''))
                     value = outcome.result
                   }
-                } else value = await guard(page.evaluate(step.eval))
+                } else
+                  value = await guard(page.evaluate(step.eval)).catch((error: unknown) => {
+                    if (!String(error).includes('Execution context was destroyed')) throw error
+                    throw new Error(
+                      'The page reloaded or navigated while this eval ran, so its result is lost. Wait for the state you need with an until step ({ui: label, is}, {entry: kind}, {event: name}) and eval after it; an eval never waits.',
+                    )
+                  })
                 outcomes.push(
                   `Step ${index + 1}: OK${value === undefined ? '' : ` ${JSON.stringify(value)}`}`,
                 )
@@ -499,7 +489,6 @@ export default function browserExtension(host: ExtensionHost) {
       path?: string
       width?: number
       height?: number
-      touch?: boolean
       theme?: 'light' | 'dark'
       timeoutMs?: number
     },
@@ -589,8 +578,6 @@ export default function browserExtension(host: ExtensionHost) {
         coldLaunchAndPageSetupMs,
         browser.newContext({
           viewport: { width: args.width ?? 1440, height: args.height ?? 900 },
-          hasTouch: args.touch,
-          isMobile: args.touch,
           colorScheme: args.theme,
         }),
       )
