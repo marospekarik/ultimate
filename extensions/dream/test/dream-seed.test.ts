@@ -20,6 +20,7 @@ import type { Automation } from '../../automations/types.shared.ts'
 import type { Seed } from '../types.shared.ts'
 import type { QueueEntry } from '../../workspaces/types.ts'
 import { WorkspacesApi } from '../../workspaces/api.ts'
+import type { ConversationSummary } from '../../../shared/protocol.ts'
 import dream, { Next } from '../server.ts'
 import { applySeed, buildSeed, SeedState, writeSeed } from '../seed.ts'
 import { CloudApi } from '../../cloud/api.ts'
@@ -51,6 +52,8 @@ async function fixture({ todos = true } = {}) {
   let scripts: (Seed['scripts'][number] & { enabled: boolean })[] = []
   let openPullRequests: QueueEntry[] = []
   const carriedPullRequests: unknown[][] = []
+  let summaries: ConversationSummary[] = []
+  const concluded = new Set<ConversationId>()
   const services = apis()
   const tokens = [...lineageDocs, Messages, Next]
   const resources = new Map<string, unknown>()
@@ -90,7 +93,9 @@ async function fixture({ todos = true } = {}) {
     react: () => {},
     notice: () => {},
     want: services.want,
+    conversations: () => summaries,
     need: () => ({
+      concludedIn: async () => concluded,
       residents: async () => [{ name: 'ultimate', description: '' }],
       standing: async () =>
         opened.harness.commit(async (tx) => {
@@ -153,6 +158,10 @@ async function fixture({ todos = true } = {}) {
       } as never)
     },
     carriedPullRequests,
+    conversations: (items: ConversationSummary[], done: ConversationId[] = []) => {
+      summaries = items
+      for (const id of done) concluded.add(id)
+    },
     cloud: (service: CloudService | undefined) => {
       if (service) services.implement(CloudApi, service)
       else services.provided.delete(CloudApi.name)
@@ -248,7 +257,27 @@ it('carries the seed into a fresh chapter once, including user memory, the hando
     { id: 'build-watch', scope: 'project', name: 'Project watch', ask: 'Watch CI', enabled: true },
     { id: 'A2', name: 'Stopped', ask: 'Ignore', enabled: false },
   ])
+  const ultimate = (await f.harness.snapshot(Standing, ROOT_CONVERSATION_ID, context))!.ultimate
+  const summary = (id: number, title: string, more: Partial<ConversationSummary> = {}) =>
+    ({ id: id as ConversationId, title, busy: false, ...more }) as ConversationSummary
+  // Open work is a branch or side chat not concluded: no root, standing agent, owned child or script run.
+  f.conversations(
+    [
+      summary(1, 'Root'),
+      summary(ultimate, '@ultimate', { label: 'agent' }),
+      summary(40, 'Preview round', { label: 'coordinator' }),
+      summary(41, 'Is it hand-written?', { label: 'side-chat' }),
+      summary(42, 'Landed'),
+      summary(43, 'Scout', { label: 'scout', ownerTaskId: 7 as never }),
+      summary(44, 'Watch CI', { label: 'watcher' }),
+    ],
+    [42 as ConversationId],
+  )
   const seed = await buildSeed(f.host, PREPARED)
+  expect(seed.open).toEqual([
+    { id: 40, title: 'Preview round', label: 'coordinator' },
+    { id: 41, title: 'Is it hand-written?', label: 'side-chat' },
+  ])
   expect(seed.counts).toEqual({
     memories: 3,
     todos: 1,
@@ -262,16 +291,17 @@ it('carries the seed into a fresh chapter once, including user memory, the hando
     handoff: PREPARED.handoff,
   })
   expect(seed.questions).toEqual([
-    { text: 'Choose 100?', ref: '#100' },
+    { text: 'Choose 100?', ref: '#100', from: 1 },
     {
       text: 'Which 100?',
       ref: '#100',
+      from: 1,
       options: [
         { key: 'a', label: 'Keep' },
         { key: 'b', label: 'Drop', recommended: true },
       ],
     },
-    { text: 'Question 103', ref: '#103' },
+    { text: 'Question 103', ref: '#103', from: 1 },
   ])
   expect(seed.todos).toEqual([{ text: 'Keep this', owner: 'ultimate' }])
   expect(seed.automations).toEqual([
@@ -333,6 +363,10 @@ it('carries the seed into a fresh chapter once, including user memory, the hando
   for (const line of PREPARED.learned) expect(JSON.stringify(entry.model)).toContain(line)
   expect(JSON.stringify(entry.model)).toContain(PREPARED.handoff)
   expect(JSON.stringify(entry.model)).toContain('continue that work')
+  const said = (entry.model![0] as { content: string }).content
+  expect(said).toContain('- the-beginning#40 (coordinator): Preview round\n')
+  expect(said).toContain('- the-beginning#41 (side-chat): Is it hand-written?\n')
+  expect(said).toContain('- Question the-beginning#100 from the-beginning#1: Which 100?\n')
   expect(JSON.stringify(entry.model)).toContain(
     '3 memories, 1 todos, 3 questions, 1 automations, 2 scripts',
   )
