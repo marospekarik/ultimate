@@ -114,8 +114,7 @@ export async function send(
     )
   const steer =
     input.steer ??
-    (answerId !== undefined ||
-      (from !== 'user' && (from === primaryId || front || toOwnSubagent)))
+    (answerId !== undefined || (from !== 'user' && (from === primaryId || front || toOwnSubagent)))
   const fromLabel = via
     ? `user (settled for them by ${settler}, from what they said in its chat)`
     : await senderName(host, from, ctx)
