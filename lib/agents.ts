@@ -167,7 +167,11 @@ export function definitionAgent(
     thinking?: ModelThinkingLevel
   } = {},
 ): AgentChange {
-  const excludeTools = [...excluded, ...(definition?.denyTools ?? [])]
+  const excludeTools = [
+    ...excluded,
+    ...(definition?.denyTools ?? []),
+    ...(definition?.name === 'ultimate' ? [] : ['tell']),
+  ]
   const familyResolvedModelOrOwnPin = definition?.runs ? definition.runs.model : definition?.model
   const loggedInPin = hasLogin(modelRuntime.getAvailableSnapshot(), familyResolvedModelOrOwnPin)
     ? familyResolvedModelOrOwnPin

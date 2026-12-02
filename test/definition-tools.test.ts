@@ -41,6 +41,25 @@ it('gives a definition that lists message the ask tool too, and one without mess
   expect(names(['read'])).toEqual(['read'])
 })
 
+it('offers the script-only tell tool to @ultimate and to no other agent', () => {
+  const parent = {
+    tools: [{ name: 'codemode', description: 'codemode' }],
+    deferred: [],
+    callable: [{ name: 'tell', description: 'tell', callers: ['tools'] }],
+    extensions: [],
+  } as unknown as Agent
+  const names = (name: string) =>
+    (
+      definitionAgent(
+        { name, description: name, path: `${name}.md`, instructions: '' },
+        parent,
+        runtime,
+      ).tools as readonly { name: string }[]
+    ).map((item) => item.name)
+  expect(names('ultimate')).toEqual(['codemode', 'tell'])
+  expect(names('worker')).toEqual(['codemode'])
+})
+
 it('loads video when named, keeps automation for coordinators and existing watchers, and denies it to workers', async () => {
   const host = createTestExtensionHost({
     ...apis(),

@@ -80,6 +80,17 @@ function failure(error: unknown, credentials: boolean) {
   return error instanceof Error ? error.message : String(error)
 }
 
+function noMatch(name: string, args: unknown, result: ToolExecutionResult) {
+  const { command } = (args ?? {}) as { command?: unknown }
+  const exitCode = (result.structuredOutput as { exitCode?: unknown } | undefined)?.exitCode
+  return (
+    name === 'bash' &&
+    exitCode === 1 &&
+    typeof command === 'string' &&
+    /^\s*(?:rg|grep)\s/.test(command)
+  )
+}
+
 function toolError(result: ToolExecutionResult) {
   const text = [
     ...(result.diagnostics ?? []).flatMap((item) =>
@@ -375,7 +386,8 @@ CREATE INDEX IF NOT EXISTS calls_at ON calls (at);`
           runningToolsByTaskAndCallId.set(key, self)
           try {
             const result = await storage.run(self, () => tool.execute(args, api, context))
-            if (result?.isError) finish(false, toolError(result))
+            if (result?.isError && !noMatch(tool.name, args, result))
+              finish(false, toolError(result))
             else finish(true, result)
             return result
           } catch (error) {

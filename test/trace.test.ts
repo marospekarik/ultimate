@@ -683,6 +683,44 @@ it('names a failed shell command by its exit code, from the error diagnostic', a
   trace.close()
 })
 
+it('counts rg and grep exit 1 (no match) as success, but not other commands or codes', async () => {
+  const exit = (code: number) => ({
+    isError: true,
+    structuredOutput: { output: '', truncated: false, exitCode: code },
+    diagnostics: [
+      { severity: 'error', code: 'exit_code', message: `Command exited with code ${code}` },
+    ],
+  })
+  const trace = callTrace(join(await temp(), 'trace.sqlite'))
+  trace.open()
+  const [bash] = trace.tools({
+    name: 'ext',
+    tools: [
+      {
+        name: 'bash',
+        execute: async (args: { command: string }) => exit(args.command.endsWith('2') ? 2 : 1),
+      } as never,
+    ],
+  }).tools!
+  for (const [i, command] of ['rg foo', 'grep -r x .', 'rg foo 2', 'make 1'].entries())
+    await bash.execute(
+      { command },
+      {
+        conversationId: 1,
+        taskId: 1,
+        callId: `c${i}`,
+        getTask: async () => ({ input: model('call') }),
+      } as never,
+      {} as never,
+    )
+  const ok = trace.reader
+    .query()
+    .filter((row) => row.name === 'bash')
+    .map((row) => row.ok)
+  expect(ok).toEqual([true, true, false, false])
+  trace.close()
+})
+
 it("finds a Pi nested call's caller by task and call id, not by a call id another conversation reuses", async () => {
   const gates = new Map([1, 2].map((id) => [id, Promise.withResolvers<void>()]))
   let entered = 0
