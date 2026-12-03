@@ -8,10 +8,11 @@ import type { ShowMeScript } from '../../refs.ts'
 
 const frame = document.body.appendChild(document.createElement('iframe'))
 const tailnet = 'https://preview.example:41234/'
+const conversation = parseConversationId(7)
 const preview: Preview = {
   id: 'p',
   url: 'http://127.0.0.1:41234/',
-  conversationId: parseConversationId(7),
+  conversationId: conversation,
   running: true,
 }
 
@@ -70,7 +71,7 @@ afterEach(() => vi.useRealTimers())
 it('refuses another preview on the same branch even if it reuses the recorded tailnet address', () => {
   const recorded = { status: 'ready' as const, previewUrl: preview.url }
   const replacement = { ...preview, id: 'replacement', url: 'http://127.0.0.1:41235/', tailnet }
-  expect(runningPreviewOf([replacement], preview.conversationId, recorded)).toBeUndefined()
+  expect(runningPreviewOf([replacement], conversation, recorded)).toBeUndefined()
 })
 
 it('replays a reactive script on the tailnet even if the preview was published after recording', async () => {
