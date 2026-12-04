@@ -2,7 +2,15 @@ import type { ConversationId, TaskId } from '@earendil-works/pi-durable'
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { attach, fauxServer, post, prepareFauxServer, temp, until } from './helpers.ts'
+import {
+  attach,
+  fauxServer,
+  post,
+  prepareFauxServer,
+  temp,
+  trimmedSourceCopy,
+  until,
+} from './helpers.ts'
 import { projects, conversationIndex } from '../server/project.ts'
 import { projectHome } from '../lib/project-paths.ts'
 import { context } from '../server/harness.ts'
@@ -28,9 +36,10 @@ it('keeps stores local while exposing projects, conversations and live URLs thro
       }),
     )
   }
+  const ultimateRoot = await trimmedSourceCopy(userHome, [])
   const launch = async (projectRoot: string) => {
     const server = await fauxServer({
-      ultimateRoot: resolve('.'),
+      ultimateRoot,
       projectRoot,
       userHome,
       home: projectHome(projectRoot, userHome),
@@ -68,13 +77,13 @@ it('keeps stores local while exposing projects, conversations and live URLs thro
     join(a.host.home, 'ultimate.lock'),
     JSON.stringify({ pid: process.pid, port: a.port, project: aRoot }),
   )
-  const b = await launch(bRoot)
   // Capture the actual ExtensionHost via an extension action, not a parallel test API.
   await mkdir(join(bRoot, '.ultimate/extensions/inventory'), { recursive: true })
   await writeFile(
     join(bRoot, '.ultimate/extensions/inventory/server.ts'),
     `export const actions = { list: async (_args, { host }) => host.projects() }; export default { name: 'inventory' }`,
   )
+  const b = await launch(bRoot)
   await until(() =>
     b.extensions
       .info()
