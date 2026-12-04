@@ -7,7 +7,7 @@ import { FallbackEntry } from './entries.shared.ts'
 import type { Fallback } from './refs.ts'
 import { dialogs, openLogin, openPicker } from './state.web.ts'
 
-const switchedTo: Record<Exclude<Fallback['reason'], 'none'>, string> = {
+const switchedTo: Record<Exclude<Fallback['reason'], 'none' | 'limit' | 'back'>, string> = {
   same: 'the same model through another login',
   pin: 'the model its agent definition pins',
   default: 'the default model',
@@ -18,6 +18,10 @@ const providerOf = (data: Fallback) => data.from.split('/')[0]
 function explanation(data: Fallback) {
   const provider = providerOf(data)
   const { reason } = data
+  if (reason === 'limit')
+    return `${provider} hit its usage limit, so this conversation now runs on its family's backup.`
+  if (reason === 'back')
+    return `${provider} answers again, so this conversation runs on its family's model again.`
   return reason !== 'none'
     ? `${provider} has no login here, so this conversation now runs on ${switchedTo[reason]}.`
     : `${provider} has no login here, and no subscription login can take over, so this conversation keeps its model and its requests fail until you log in to ${provider}.`

@@ -20,7 +20,8 @@ import {
   ROOT_CONVERSATION_ID,
 } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { rateLimited, weeklyLimit } from '../../lib/rate-limit.ts'
+import { rateLimited, usageLimit } from '../../lib/rate-limit.ts'
+import { Backups } from '../models/api.ts'
 import { Messages } from '../messages/api.ts'
 import type { Message } from '../messages/api.ts'
 import { ChildFailures, Standing } from '../subagents/api.ts'
@@ -121,9 +122,9 @@ async function lastErrorBeforeNextGeneration(tx: Tx, task: Generation, next?: Ge
 }
 
 export function diagnose(error: string, assistant?: AssistantMessage) {
-  if (weeklyLimit(error))
+  if (usageLimit(error))
     return {
-      hint: `${assistant?.provider ?? 'The provider'}’s weekly usage limit is reached, which resets days from now: switch this agent to a model of another provider, then resume this conversation with a message`,
+      hint: `${assistant?.provider ?? 'The provider'}’s usage limit is reached, which resets hours or days from now: switch this agent to a model of another provider, then resume this conversation with a message`,
       temporary: false,
     }
   if (rateLimited(error))
@@ -480,8 +481,13 @@ export default function watchdog(host: ExtensionHost) {
           )
         )
       })
-      const { retries, previous } = await continuedFrom(tx, recipient, runInputs)
-      const { hint, temporary } = repeatedStall(error, previous) ?? diagnose(error, info.assistant)
+      const switched = await host.want(Backups)?.switchOnFailure(tx, child.id, error)
+      const continued = await continuedFrom(tx, recipient, runInputs)
+      const retries = switched ? 0 : continued.retries
+      const { hint, temporary } = switched
+        ? { hint: undefined, temporary: true }
+        : (repeatedStall(error, continued.previous) ?? diagnose(error, info.assistant))
+      const ended = task.endedAt ?? Date.now()
       if (sender && !temporary) return
       await tx.createTask(
         Watchdog,
@@ -496,7 +502,7 @@ export default function watchdog(host: ExtensionHost) {
           retried: retries > 0,
           retries,
           temporary,
-          until: (task.endedAt ?? Date.now()) + retryDelay(retries),
+          until: switched ? ended : ended + retryDelay(retries),
         },
         { conversationId: recipient, ownership: { kind: 'conversation' }, background: true },
       )
