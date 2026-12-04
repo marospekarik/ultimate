@@ -3,6 +3,7 @@ import { defineDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Tx } from '@earendil-works/pi-durable'
 import { join } from 'node:path'
 import { readJson } from '../../lib/json-file.ts'
+import { readSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { AutomationsApi } from '../automations/api.ts'
 import type { Automation } from '../automations/refs.ts'
@@ -76,7 +77,13 @@ const PARK_ASK =
 export async function ensureAutomation(host: ExtensionHost) {
   if (!host.extensions().some((item) => item.name === 'automations' && item.enabled)) return
   const seed = await readJson<Seed | undefined>(join(host.chapter.dir, 'seed.json'), undefined)
-  for (const builtIn of BUILT_INS) await ensureOne(host, builtIn, seed)
+  const { dream } = await readSettings(userSettingsPath(host.userHome))
+  const thresholds = (dream ?? {}) as { beforeCompaction?: number; afterPause?: number }
+  const configured = [thresholds.beforeCompaction, thresholds.afterPause]
+  for (const [index, builtIn] of BUILT_INS.entries()) {
+    const above = configured[index] ?? builtIn.condition.above
+    await ensureOne(host, { ...builtIn, condition: { ...builtIn.condition, above } }, seed)
+  }
 }
 
 async function ensureOne(host: ExtensionHost, builtIn: BuiltIn, seed: Seed | undefined) {

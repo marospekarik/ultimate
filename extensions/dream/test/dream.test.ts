@@ -54,8 +54,9 @@ afterEach(async () => {
 })
 
 /** A real harness with automations and dream installed, and @ultimate. */
-async function fixture() {
+async function fixture(thresholds?: { beforeCompaction: number; afterPause: number }) {
   const home = await temp('ultimate-dream-')
+  if (thresholds) await writeJson(join(home, '.ultimate/settings.json'), { dream: thresholds })
   const prepared = await prepareHarness({
     ultimateRoot: home,
     userHome: home,
@@ -221,6 +222,14 @@ it('ships both built-in triggers, each waking @ultimate, and keeps a deletion', 
   await f.action('delete', { id })
   await ensureAutomation(f.host)
   expect(await f.ids()).toEqual([pause])
+})
+
+it('creates the built-in triggers at the thresholds of the dream setting', async () => {
+  const f = await fixture({ beforeCompaction: 30, afterPause: 20 })
+  expect(await f.record((await f.own())!)).toMatchObject({ condition: { above: 30 } })
+  expect(await f.record((await f.ownPause())!)).toMatchObject({
+    condition: { above: 20, idleFor: 8 * 3600_000 },
+  })
 })
 
 it('adopts its own automation after a lost receipt, and keeps a chapter seed paused or deleted', async () => {

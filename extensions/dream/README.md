@@ -37,7 +37,8 @@ in a batch after the commit that ends a turn.
 
 Dream ships two ordinary context automations that subscribe @ultimate (`built-ins.ts`): **Dream before compaction**
 (`condition {metric: 'context', of: '@ultimate', above: 70}`) and **Dream after a pause** (`above: 50, idleFor:
-8 h`; at 8 hours keep-warm has just renewed the prompt cache, so the handoff reads it instead of rewriting it). Each
+8 h`; set other thresholds for newly created ones in `~/.ultimate/settings.json` with
+`"dream": {"beforeCompaction": 30, "afterPause": 20}`, which never changes existing automations; at 8 hours keep-warm has just renewed the prompt cache, so the handoff reads it instead of rewriting it). Each
 is made once per chapter when the harness opens or @ultimate first starts; their ids are kept in
 `dream.after-compaction` and `dream.after-pause` on conversation 1. They show in the Automations panel like any other:
 thresholds are edited there, pausing one stops its dreams, deleting one is remembered (dream does not make it again),
