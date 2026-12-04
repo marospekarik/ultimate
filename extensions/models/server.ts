@@ -60,6 +60,7 @@ export const Logins = defineDoc<{ flows: Record<string, LoginFlow> }>({
 export const docs = [Logins, Family]
 
 interface ProcessLocalLoginFlow {
+  provider: string
   controller: AbortController
   answer?: (value: string) => void
   writes: Promise<void>
@@ -154,7 +155,10 @@ export const actions = {
       for (const key of finished.slice(0, -FINISHED_LOGIN_FLOW_LIMIT)) delete flows[key]
       flows[flowId] = { provider, type, status: 'running', events: [] }
     }, context)
+    for (const earlier of live.values())
+      if (earlier.provider === provider) earlier.controller.abort()
     const flow: ProcessLocalLoginFlow = {
+      provider,
       controller: new AbortController(),
       writes: Promise.resolve(),
     }

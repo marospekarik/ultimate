@@ -1814,6 +1814,13 @@ export const actions = { value: async () => 'ok' }`,
       error: 'Unknown login flow',
       rev: expect.any(Number),
     })
+    // Pi queues one login per provider: a flow left waiting must not strand the next one in "Starting…".
+    const stale = await login()
+    const fresh = await login()
+    await until(async () => (await flows())[stale].status === 'cancel')
+    expect((await flows())[fresh].status).toBe('running')
+    expect((await action('cancel', { flowId: fresh })).status).toBe(200)
+    await until(async () => (await flows())[fresh].status === 'cancel')
     // The call trace records answers, accepted or rejected, without their credentials.
     const answers = server.extensions.trace
       .query({ limit: 1000 })
