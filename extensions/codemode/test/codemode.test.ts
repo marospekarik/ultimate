@@ -43,7 +43,7 @@ afterEach(async () => {
   }
   for (const directory of taken) await removeTemp(directory)
 })
-async function fixture() {
+async function fixture(withExtensions: string[] = []) {
   const directory = await temp('ultimate-codemode-')
   directories.push(directory)
   const ultimateRoot = join(directory, 'repo')
@@ -77,6 +77,12 @@ async function fixture() {
     'summary.ts',
   ])
     await cp(resolve('extensions/codemode', file), join(ultimateRoot, 'extensions/codemode', file))
+  if (withExtensions.length)
+    await cp(resolve('lib'), join(ultimateRoot, 'lib'), { recursive: true })
+  for (const name of withExtensions)
+    await cp(resolve(`extensions/${name}`), join(ultimateRoot, `extensions/${name}`), {
+      recursive: true,
+    })
   const options = {
     ultimateRoot,
     projectRoot: ultimateRoot,
@@ -528,16 +534,8 @@ it('applies each automation call in one script to its own arguments', async () =
 })
 
 it('reserves trust and secret writes for the UI while allowing normal actions', async () => {
-  const { server, options } = await fixture()
   // Manager and secrets use the shared helpers in lib/.
-  await cp(resolve('lib'), join(options.ultimateRoot, 'lib'), { recursive: true })
-  const probes = { manager: 'decide', secrets: 'set' } as const
-  for (const [name, probe] of Object.entries(probes)) {
-    await cp(resolve(`extensions/${name}`), join(options.ultimateRoot, `extensions/${name}`), {
-      recursive: true,
-    })
-    await until(() => !!server.extensions.action(name, probe))
-  }
+  const { server } = await fixture(['manager', 'secrets'])
   for (const [extension, action, args] of [
     ['manager', 'decide', { local: true }],
     ['secrets', 'set', { name: 'TEST_KEY', value: 'test-value' }],
