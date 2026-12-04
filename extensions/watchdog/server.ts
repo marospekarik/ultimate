@@ -481,31 +481,35 @@ export default function watchdog(host: ExtensionHost) {
           )
         )
       })
-      const switched = await host.want(Backups)?.switchOnFailure(tx, child.id, error)
-      const continued = await continuedFrom(tx, recipient, runInputs)
-      const retries = switched ? 0 : continued.retries
-      const { hint, temporary } = switched
-        ? { hint: undefined, temporary: true }
-        : (repeatedStall(error, continued.previous) ?? diagnose(error, info.assistant))
+      const switched = await host.want(Backups)?.switchOnFailure(tx, child.id, error, ultimate)
       const ended = task.endedAt ?? Date.now()
+      const continuation = (retries: number, temporary: boolean, until: number, hint?: string) =>
+        tx.createTask(
+          Watchdog,
+          {
+            failedTask: task.id,
+            conversation: child.id,
+            recipient,
+            title: info.title,
+            error,
+            step: info.step,
+            ...(hint ? { hint } : {}),
+            retried: retries > 0,
+            retries,
+            temporary,
+            until,
+          },
+          { conversationId: recipient, ownership: { kind: 'conversation' }, background: true },
+        )
+      if (switched) {
+        await continuation(0, true, ended)
+        return
+      }
+      const continued = await continuedFrom(tx, recipient, runInputs)
+      const { hint, temporary } =
+        repeatedStall(error, continued.previous) ?? diagnose(error, info.assistant)
       if (sender && !temporary) return
-      await tx.createTask(
-        Watchdog,
-        {
-          failedTask: task.id,
-          conversation: child.id,
-          recipient,
-          title: info.title,
-          error,
-          step: info.step,
-          ...(hint ? { hint } : {}),
-          retried: retries > 0,
-          retries,
-          temporary,
-          until: switched ? ended : ended + retryDelay(retries),
-        },
-        { conversationId: recipient, ownership: { kind: 'conversation' }, background: true },
-      )
+      await continuation(continued.retries, temporary, ended + retryDelay(continued.retries), hint)
     }, context)
   }
 

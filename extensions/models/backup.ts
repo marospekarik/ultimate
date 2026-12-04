@@ -8,14 +8,14 @@ import { refName, refOf } from '../../lib/families.shared.ts'
 import type { FamilySpec, ModelRef } from '../../lib/families.shared.ts'
 import { rateLimited, usageLimit } from '../../lib/rate-limit.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
-import { Family, Ultimate } from './api.ts'
+import { Family } from './api.ts'
 import type { BackupsService } from './api.ts'
 import { LimitsDoc } from './refs.ts'
 import type { Fallback, Limit, ProviderLimit } from './refs.ts'
 import { FallbackEntry, LimitEntry } from './entries.shared.ts'
 
-export const LIMIT_CHECK_EVERY_MS = 30 * 60_000
-export const CACHE_COLD_AFTER_MS = 60 * 60_000
+const LIMIT_CHECK_EVERY_MS = 30 * 60_000
+const CACHE_COLD_AFTER_MS = 60 * 60_000
 const PROBE_TIMEOUT_MS = 60_000
 
 export const Limits = defineDoc<{ providers: Record<string, ProviderLimit> }>({
@@ -44,9 +44,6 @@ async function familyBackup(host: Host, tx: Tx, id: ConversationId) {
   return spec && primary && backup ? { spec, primary, backup } : undefined
 }
 
-const isUltimate = async (host: Host, tx: Tx, id: ConversationId) =>
-  id === (await host.want(Ultimate)?.id(tx))
-
 async function switchModel(host: Host, tx: Tx, id: ConversationId, spec: FamilySpec, move: Switch) {
   const agent = await tx.doc(AgentDoc, id)
   agent.model = { provider: move.to.provider, modelId: move.to.modelId }
@@ -65,8 +62,12 @@ async function switchModel(host: Host, tx: Tx, id: ConversationId, spec: FamilyS
   } satisfies EntryDraft
 }
 
-async function writeToUltimate(host: Host, tx: Tx, data: Limit, requestId: string) {
-  const ultimate = await host.want(Ultimate)?.id(tx)
+async function writeToUltimate(
+  tx: Tx,
+  ultimate: ConversationId | undefined,
+  data: Limit,
+  requestId: string,
+) {
   if (ultimate === undefined) return
   const entry = await tx.appendEntry(LimitEntry, ultimate, { data })
   await tx.createSubmission({
@@ -89,7 +90,7 @@ async function newestAnswerAt(tx: Tx, id: ConversationId) {
   }
 }
 
-async function refusalOfReadOnlyProbe(host: Host, ref: ModelRef) {
+async function probeError(host: Host, ref: ModelRef) {
   const model = host.modelRuntime.getModel(ref.provider, ref.modelId)
   if (!model) return `${refName(ref)} is not available`
   try {
@@ -115,7 +116,7 @@ async function refusalOfReadOnlyProbe(host: Host, ref: ModelRef) {
 
 export function backups(host: Host) {
   const LimitCheck = defineTask<
-    { provider: string; model: string },
+    { provider: string; model: string; since: number; ultimate?: ConversationId },
     { phase: 'wait' } | { phase: 'check' },
     null
   >({
@@ -126,16 +127,15 @@ export function backups(host: Host) {
       wait: (_task, runtime, ctx) =>
         runtime.sleepUntil(runtime.now() + LIMIT_CHECK_EVERY_MS, { phase: 'check' }, ctx),
       check: async (task, runtime, ctx) => {
-        const { provider, model } = task.input
-        if (await refusalOfReadOnlyProbe(host, refOf(model)!))
+        const { provider, model, since, ultimate } = task.input
+        if (await probeError(host, refOf(model)!))
           return runtime.sleepUntil(runtime.now() + LIMIT_CHECK_EVERY_MS, { phase: 'check' }, ctx)
         await runtime.commit(async (tx) => {
           const limits = await tx.doc(Limits, ROOT_CONVERSATION_ID)
-          const since = limits.providers[provider]?.since
           delete limits.providers[provider]
           await writeToUltimate(
-            host,
             tx,
+            ultimate,
             { provider, state: 'back' },
             `models.limit:${provider}:${since}:back`,
           )
@@ -150,15 +150,20 @@ export function backups(host: Host) {
       }, ctx),
   })
 
-  async function markLimited(tx: Tx, primary: ModelRef, error: string) {
+  async function markLimited(
+    tx: Tx,
+    primary: ModelRef,
+    error: string,
+    ultimate: ConversationId | undefined,
+  ) {
     const limits = await tx.doc(Limits, ROOT_CONVERSATION_ID)
     const { provider } = primary
     if (limits.providers[provider]) return
     const since = Date.now()
-    limits.providers[provider] = { since, error, model: refName(primary) }
+    limits.providers[provider] = { since, error, model: refName(primary), ultimate }
     await tx.createTask(
       LimitCheck,
-      { provider, model: refName(primary) },
+      { provider, model: refName(primary), since, ultimate },
       {
         conversationId: ROOT_CONVERSATION_ID,
         ownership: { kind: 'conversation' },
@@ -166,8 +171,8 @@ export function backups(host: Host) {
       },
     )
     await writeToUltimate(
-      host,
       tx,
+      ultimate,
       { provider, state: 'limited', error },
       `models.limit:${provider}:${since}`,
     )
@@ -182,15 +187,15 @@ export function backups(host: Host) {
   }
 
   const service: BackupsService = {
-    async switchOnFailure(tx, id, error) {
+    async switchOnFailure(tx, id, error, ultimate) {
       const usage = usageLimit(error)
       if (!usage && !rateLimited(error)) return false
       const family = await familyBackup(host, tx, id)
       if (!family || (!usage && !family.spec.backupOnRateLimit)) return false
       const { spec, primary, backup } = family
       if (!same((await tx.doc(AgentDoc, id)).model, primary)) return false
-      if ((await isUltimate(host, tx, id)) || !(await backupReady(tx, backup))) return false
-      await markLimited(tx, primary, error)
+      if (id === ultimate || !(await backupReady(tx, backup))) return false
+      await markLimited(tx, primary, error, ultimate)
       const entry = await switchModel(host, tx, id, spec, {
         from: primary,
         to: backup,
@@ -209,12 +214,12 @@ export function backups(host: Host) {
     if (!family) return undefined
     const { spec, primary, backup } = family
     const model = (await tx.doc(AgentDoc, id)).model
-    const limited = !!(await tx.doc(Limits, ROOT_CONVERSATION_ID)).providers[primary.provider]
+    const limited = (await tx.doc(Limits, ROOT_CONVERSATION_ID)).providers[primary.provider]
     let move: Switch | undefined
     if (
       same(model, primary) &&
       limited &&
-      !(await isUltimate(host, tx, id)) &&
+      limited.ultimate !== id &&
       (await backupReady(tx, backup))
     )
       move = { from: primary, to: backup, reason: 'limit' }

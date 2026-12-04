@@ -33,25 +33,22 @@ export type PinService = {
  * it falls back to the default model. Subagents provides it (it records which definition a conversation runs as).
  */
 export const Pin = defineApi<PinService>()('models.pin')
-export type UltimateService = {
-  /** @ultimate's conversation, read inside `tx`; undefined before it exists. */
-  id(tx: Tx): Promise<ConversationId | undefined>
-}
-/**
- * The extension point through which models finds @ultimate: it never moves @ultimate to a backup, and writes the
- * `models.limit` cards into its transcript. Subagents provides it (it records the standing agents).
- */
-export const Ultimate = defineApi<UltimateService>()('models.ultimate')
 
 export type BackupsService = {
   /**
    * Called inside the commit that handles a failed run of conversation `id` with `error`. Moves a conversation that
    * runs its family's model to the family's backup when the error is a usage limit (or a rate limit and the family
-   * opts in), the backup has a login and its provider is not limited itself, and the conversation is not @ultimate.
-   * Marks the provider limited in the same commit and checks it every 30 minutes until it answers. True when it moved;
-   * the caller then continues the run.
+   * opts in), the backup has a login and its provider is not limited itself, and the conversation is not `ultimate`,
+   * @ultimate's conversation. Marks the provider limited in the same commit, writes the `models.limit` cards to
+   * `ultimate` and checks the provider every 30 minutes until it answers. True when it moved; the caller then
+   * continues the run.
    */
-  switchOnFailure(tx: Tx, id: ConversationId, error: string): Promise<boolean>
+  switchOnFailure(
+    tx: Tx,
+    id: ConversationId,
+    error: string,
+    ultimate: ConversationId | undefined,
+  ): Promise<boolean>
 }
 /** Family backups on usage limits. */
 export const Backups = defineApi<BackupsService>()('models.backups')

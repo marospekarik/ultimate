@@ -62,7 +62,7 @@ export function LimitCard(props: SolidEntryProps) {
   )
 }
 
-export function BackupLine(props: { family: FamilyView; since: number }) {
+function BackupLine(props: { family: FamilyView; since: number }) {
   return (
     <p
       class="truncate px-3 pb-1 pl-[1.9rem] font-mono text-[10.5px] text-warning"

@@ -215,32 +215,30 @@ function FamilyGroup(props: {
           const model = () => runsOn(family())
           const thinking = () => family().thinking ?? family().followsThinking
           return (
-            <>
-              <FamilyPopover
-                class="group/family flex w-full min-w-0 items-center gap-1.5 px-3 py-1 text-left font-mono text-[11.5px] transition-colors hover:bg-accent/50 data-open:bg-accent/50"
-                family={family()}
-                title={`${model() ?? 'No model'}${thinking() ? ` · thinking ${thinking()}` : ''}${family().name === DEFAULT_FAMILY && family().follows ? " (Pi's default)" : ''} · click to change`}
-                view={props.view}
-              >
-                <FamilyDot color={family().color} />
-                <span class="shrink-0 font-medium" style={{ color: familyColor(family().color) }}>
-                  {familyTitle(family().name)}
-                </span>
-                <span class="min-w-0 truncate text-muted-foreground">
-                  {model() ? modelIdOf(model()!) : 'no model'}
-                  <Show when={thinking()}>
-                    <span class="text-muted-foreground/70"> · {thinking()}</span>
-                  </Show>
-                </span>
-                <span class="ml-auto shrink-0 pl-2 text-[10.5px] text-muted-foreground/60 opacity-0 transition-opacity group-hover/family:opacity-100">
-                  edit
-                </span>
-              </FamilyPopover>
-              <BackupMark family={family()} />
-            </>
+            <FamilyPopover
+              class="group/family flex w-full min-w-0 items-center gap-1.5 px-3 py-1 text-left font-mono text-[11.5px] transition-colors hover:bg-accent/50 data-open:bg-accent/50"
+              family={family()}
+              title={`${model() ?? 'No model'}${thinking() ? ` · thinking ${thinking()}` : ''}${family().name === DEFAULT_FAMILY && family().follows ? " (Pi's default)" : ''} · click to change`}
+              view={props.view}
+            >
+              <FamilyDot color={family().color} />
+              <span class="shrink-0 font-medium" style={{ color: familyColor(family().color) }}>
+                {familyTitle(family().name)}
+              </span>
+              <span class="min-w-0 truncate text-muted-foreground">
+                {model() ? modelIdOf(model()!) : 'no model'}
+                <Show when={thinking()}>
+                  <span class="text-muted-foreground/70"> · {thinking()}</span>
+                </Show>
+              </span>
+              <span class="ml-auto shrink-0 pl-2 text-[10.5px] text-muted-foreground/60 opacity-0 transition-opacity group-hover/family:opacity-100">
+                edit
+              </span>
+            </FamilyPopover>
           )
         }}
       </Show>
+      <Show when={props.family}>{(family) => <BackupMark family={family()} />}</Show>
       <div
         class={props.family ? 'ml-[1.0625rem] border-l' : undefined}
         style={{

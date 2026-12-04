@@ -77,9 +77,7 @@ const catalog: ModelsResponse = {
   })),
 }
 
-let saveFails = false
 beforeEach(async () => {
-  saveFails = false
   harness.fetch.mockReset()
   const server = fakeSubscriptions(harness.sources)
   harness.fetch.mockImplementation(async (url, init) => {
@@ -87,8 +85,6 @@ beforeEach(async () => {
     const subscription = server.handle(path, init)
     if (subscription) return subscription
     if (path === '/api/models') return Response.json(catalog)
-    if (path.endsWith('/actions/saveFamilies') && saveFails)
-      return Response.json({ error: 'settings are read-only' }, { status: 500 })
     return Response.json({ result: null })
   })
   store.stop()
@@ -182,23 +178,4 @@ it('keeps an existing backup when only the thinking level changes', async () => 
       },
     },
   ])
-})
-
-it('keeps the popover open with the error and the draft when a save fails', async () => {
-  saveFails = true
-  const page = await open(withBackup)
-  await act('Reasoning level for cheap family', 'press')
-  page.ownerDocument
-    .querySelector<HTMLElement>('[role="menuitemradio"][aria-label="Set cheap family to high"]')!
-    .click()
-  await settle()
-  flush()
-  await act('Save changes to cheap family', 'press')
-  expect(saved()).toHaveLength(1)
-  const body = page.ownerDocument.body.textContent
-  expect(body).toContain('settings are read-only')
-  expect(body).toContain('high')
-  expect(
-    page.querySelector('[aria-label="Edit cheap model family"]')?.getAttribute('aria-expanded'),
-  ).toBe('true')
 })

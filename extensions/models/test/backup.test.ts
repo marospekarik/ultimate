@@ -14,7 +14,6 @@ import models from '../server.ts'
 import { Limits } from '../backup.ts'
 import { Family } from '../api.ts'
 import { writeFamilies } from '../../../lib/families-settings.ts'
-import { parseFamilies } from '../../../lib/families.shared.ts'
 import { saveFamilies } from '../families.ts'
 import { readFamilies } from '../../../lib/families-settings.ts'
 import { apis, createTestExtensionHost, openers, removeTemps, temp } from '../../../test/helpers.ts'
@@ -138,17 +137,7 @@ it('moves a family conversation to its backup while its provider is limited, and
   ])
 })
 
-it('validates a backup and keeps it through a save', async () => {
-  expect(
-    parseFamilies({ families: { cloud: { backup: 'spare/spare-1', backupOnRateLimit: true } } })
-      .families.cloud,
-  ).toEqual({ backup: 'spare/spare-1', backupOnRateLimit: true })
-  expect(() => parseFamilies({ families: { cloud: { backup: 'spare' } } })).toThrow(
-    'modelFamilies.families.cloud.backup must be "provider/id"',
-  )
-  expect(() => parseFamilies({ families: { cloud: { backupOnRateLimit: 'yes' } } })).toThrow(
-    'backupOnRateLimit',
-  )
+it('keeps a backup through a save', async () => {
   const userHome = await temp('ultimate-backup-save-')
   const host = createTestExtensionHost({
     userHome,

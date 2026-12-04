@@ -71,7 +71,7 @@ import { ConversationsApi, Marks } from '../conversations/api.ts'
 import type { ConversationsService } from '../conversations/api.ts'
 import type { AgentMarkStyle } from '../conversations/refs.ts'
 import type { SubagentCallDetails } from './types.ts'
-import { Pin, Ultimate } from '../models/api.ts'
+import { Pin } from '../models/api.ts'
 import { ChildFailures, Profile, Runs, Standing, Subagents, SubagentsApi } from './api.ts'
 import type { ChildFailuresService, SubagentsService } from './api.ts'
 import { definitionRuns, refName, refOf } from '../../lib/families.shared.ts'
@@ -853,9 +853,6 @@ export default function subagents(
       }
     }, ctx)
   }
-  host.implement(Ultimate, {
-    id: async (tx) => (await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate,
-  })
   host.implement(Pin, {
     async pin(tx, id) {
       const profile = await tx.doc(Profile, id)

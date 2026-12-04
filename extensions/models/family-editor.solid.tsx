@@ -194,9 +194,7 @@ function FamilyForm(props: { family: FamilyView; view: FamiliesView; close: () =
               bind={[
                 () => draft().thinking ?? 'inherit',
                 (value) =>
-                  set({
-                    thinking: value === 'inherit' ? undefined : (value as Spec['thinking']),
-                  }),
+                  set({ thinking: value === 'inherit' ? undefined : (value as Spec['thinking']) }),
               ]}
             >
               <For each={levels()}>

@@ -27,9 +27,7 @@ it('opens the model picker for the fallback entry’s conversation', async () =>
     .find((control) => !control.offPage && control.label === 'Pick another model')
   expect(button).toBeDefined()
   expect(store.getState().ui.dialogs[dialogs.picker]).toBeFalsy()
-  const result = await agent.act({
-    steps: [{ ref: button!.ref, action: 'press' }],
-  })
+  const result = await agent.act({ steps: [{ ref: button!.ref, action: 'press' }] })
   expect(result.ok).toBe(true)
   expect(store.getState().ui.dialogs[dialogs.picker]).toBe(true)
   expect(pickerTarget.get()).toBe(conversationId)

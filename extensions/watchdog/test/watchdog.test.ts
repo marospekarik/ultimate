@@ -4,7 +4,6 @@ import type {
   EntryRecord,
   Task,
   ToolExecutionApi,
-  Tx,
 } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../../server/extensions.ts'
 import {
@@ -131,9 +130,6 @@ async function fixture(
     } as unknown as ExtensionHost['modelRuntime'],
   })
   services.provided.set('models.backups', backup.service)
-  services.provided.set('models.ultimate', {
-    id: async (tx: Tx) => (await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate,
-  })
   const host = createTestExtensionHost({
     ...services,
     harness: () => harness,

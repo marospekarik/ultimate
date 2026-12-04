@@ -2,6 +2,7 @@
  * Models in the browser: provider login flows, which a conversation's login dialog follows, and the actions that
  * start, answer and cancel them or log out, and the event of a completed login or logout. Browser-safe.
  */
+import type { ConversationId } from '@earendil-works/pi-durable'
 import type { AuthEvent, AuthPrompt, AuthType, ModelThinkingLevel } from '@earendil-works/pi-ai'
 import { actionRef, docRef } from '../../shared/extension-api.ts'
 import { defineEvent } from '../../shared/events.ts'
@@ -54,8 +55,13 @@ export type Fallback = {
   reason: 'same' | 'pin' | 'default' | 'none' | 'limit' | 'back'
 }
 
-/** One limited provider: since when (ms), the error that marked it and the model the limit check asks. */
-export type ProviderLimit = { since: number; error: string; model: string }
+/** One limited provider: since when (ms), the error that marked it and the model the limit check asks, and @ultimate's conversation, which never follows the mark. */
+export type ProviderLimit = {
+  since: number
+  error: string
+  model: string
+  ultimate?: ConversationId
+}
 /** The providers whose usage ran out, by provider id, on the root conversation; a limit check clears each. */
 export const LimitsDoc = docRef<{ providers: Record<string, ProviderLimit> }>('models.limits')
 /** A display-only `models.limit` entry in @ultimate's transcript: `provider` hit its limit, or answers again. */
