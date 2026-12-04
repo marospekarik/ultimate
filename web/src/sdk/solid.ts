@@ -71,6 +71,7 @@ export {
 } from './hooks.ts'
 export {
   AnswerSpeaker,
+  AnswerText,
   codeBlockRenderers,
   ComposerPlaceholder,
   ComposerPrefix,

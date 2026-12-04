@@ -3,13 +3,13 @@ import { formatTime } from '@/sdk/format.ts'
 import { messagesFrom, waitsOn } from '../../lib/waits.web.ts'
 import type { Wait, WaitFacts } from '../../lib/waits.web.ts'
 import type { EntryRecord, ConversationId } from '@earendil-works/pi-durable'
-import { isOpen, isOwed, openQuestion } from '../../lib/message-state.shared.ts'
+import { closedWord, isOpen, isOwed, openQuestion } from '../../lib/message-state.shared.ts'
 import type { MessagesData, Message, Remote } from './refs.ts'
 import { MessageEntry, NoteEntry, ReplyEntry } from '../entries/refs.ts'
 import { LanderReportEntry } from '../workspaces/refs.ts'
 import { ASK } from './ask.shared.ts'
 
-export { isOpen, isOwed, openQuestion }
+export { closedWord, isOpen, isOwed, openQuestion }
 
 export const remoteLabel = (remote: Pick<Remote, 'project' | 'machine'>) =>
   `@ultimate@${remote.project} on ${remote.machine}`
@@ -167,7 +167,17 @@ export function backgroundRow({
   return false
 }
 
-const routedTo = (messages: readonly Message[], entry: EntryRecord) =>
+export function reportOf(messages: readonly Message[], entry: EntryRecord) {
+  const answer = entry.model?.[0]
+  if (answer?.role !== 'assistant' || answer.stopReason !== 'stop') return undefined
+  const content = answer.content
+  const isText = (block: (typeof content)[number]) => block.type === 'text' && !!block.text.trim()
+  const between = content.slice(content.findIndex(isText), content.findLastIndex(isText) + 1)
+  if (!between.length || between.some((block) => block.type !== 'text')) return undefined
+  return routedTo(messages, entry)[0]
+}
+
+export const routedTo = (messages: readonly Message[], entry: EntryRecord) =>
   messages.filter((m) => m.from === entry.conversationId && m.routed === entry.id)
 
 export function threadRow(
@@ -279,7 +289,7 @@ export function messageStatus(message: Message) {
   if (message.state === 'failed') return 'failed'
   if (message.state === 'stopped') return 'stopped'
   if (message.state === 'answered') return 'answered'
-  if (message.state === 'dismissed') return 'dismissed'
+  if (message.state === 'dismissed') return closedWord(message) ?? 'dismissed'
   if (isOpen(message)) return message.to === 'user' ? 'yours' : 'waiting'
   if (message.state === 'sent') return 'sending'
   return message.re === undefined ? 'one-way' : 'reply'
@@ -293,7 +303,7 @@ export function outgoingState(message: Message | undefined, toUser: boolean, run
   if (message.state === 'failed') return 'failed'
   if (message.state === 'stopped') return 'stopped by the user'
   if (message.state === 'answered') return 'answered'
-  if (message.state === 'dismissed') return 'dismissed'
+  if (message.state === 'dismissed') return closedWord(message) ?? 'dismissed'
   if (message.state === 'sent') return 'sending'
   if (!message.reply) return 'delivered'
   return toUser ? 'awaiting your reply' : 'awaiting reply'

@@ -137,6 +137,7 @@ export async function openQuestionsNote(
         (await tx.doc(Started, m.from)).by === conversationId)
     )
       open.push(m)
+  const keepsOneCard = !Object.values(index).includes(conversationId)
   if (!open.length) return undefined
   const asker = (m: Message) => (m.from === conversationId ? '' : ` from #${m.from}`)
   const text = `Open questions to the user, unanswered until they answer or dismiss them:\n${open
@@ -146,7 +147,7 @@ export async function openQuestionsNote(
     )
     .join(
       '\n',
-    )}${canSettleEveryOpenQuestion || settlesStartedBranchesQuestions ? `\nWhen the user decides one in your chat, settle it with tools.action({extension: 'messages', action: 'settle', args: { messageId, text }}).` : ''}`
+    )}${canSettleEveryOpenQuestion || settlesStartedBranchesQuestions ? `\nWhen the user decides one in your chat, settle it with tools.action({extension: 'messages', action: 'settle', args: { messageId, text }}).` : ''}${keepsOneCard ? '\nA new ask replaces it: put in what still needs their decision.' : ''}`
   const perInputCacheReminder = {
     kind: 'board.open',
     data: { ids: open.map((m) => m.id) },
