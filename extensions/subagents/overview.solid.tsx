@@ -25,6 +25,7 @@ import { Provided } from '@/sdk/parts.solid.tsx'
 import { DEFAULT_FAMILY, familyColor, familyTitle } from '../../lib/families.shared.ts'
 import {
   AddFamily,
+  BackupMark,
   FamilyDot,
   FamilyPopover,
   modelIdOf,
@@ -237,6 +238,7 @@ function FamilyGroup(props: {
           )
         }}
       </Show>
+      <Show when={props.family}>{(family) => <BackupMark family={family()} />}</Show>
       <div
         class={props.family ? 'ml-[1.0625rem] border-l' : undefined}
         style={{
