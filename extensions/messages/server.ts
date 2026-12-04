@@ -204,7 +204,7 @@ export const actions = {
     const standing = await host.harness().snapshot(Standing, ROOT_CONVERSATION_ID, ctx)
     const settler = conversationId
     if (settler !== standing?.ultimate) {
-      const asker = (await openMessage(host, messageId as number, ctx)).from
+      const asker = (await openMessage(host, messageId as number, ctx, answerable)).from
       const frontSettlesOwnOrStartedBranchQuestion =
         (await isFront(host, standing, settler, ctx)) &&
         (asker === settler ||
