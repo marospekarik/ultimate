@@ -1,4 +1,4 @@
-import { Cpu } from '@lucide/solid'
+import { ArrowLeftRight, Cpu } from '@lucide/solid'
 import { createMemo, Show } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { useDialog, useTranscript } from '@/sdk/solid'
@@ -12,6 +12,8 @@ const switchedTo: Record<Exclude<Fallback['reason'], 'none' | 'limit' | 'back'>,
   pin: 'the model its agent definition pins',
   default: 'the default model',
 }
+
+const moved = (reason: Fallback['reason']) => reason === 'limit' || reason === 'back'
 
 const providerOf = (data: Fallback) => data.from.split('/')[0]
 
@@ -41,12 +43,27 @@ export function FellBack(props: SolidEntryProps) {
     <Show when={fallback()}>
       {(data) => (
         <section
-          class="min-w-0 rounded-md border border-border border-l-2 border-l-warning/60 bg-muted/20"
+          class={[
+            'min-w-0 rounded-md border border-border border-l-2 bg-muted/20',
+            data().reason === 'back' ? 'border-l-success/70' : 'border-l-warning/60',
+          ]}
           data-models-fallback
         >
           <header class="flex flex-wrap items-center gap-2 border-b border-border/60 px-3 py-2 font-mono text-[11px] text-muted-foreground">
-            <Cpu class="size-3.5 text-warning" />
-            <span>{data().to ? 'model switched' : 'needs you · login missing'}</span>
+            <Show when={moved(data().reason)} fallback={<Cpu class="size-3.5 text-warning" />}>
+              <ArrowLeftRight
+                class={data().reason === 'back' ? 'size-3.5 text-success' : 'size-3.5 text-warning'}
+              />
+            </Show>
+            <span>
+              {data().reason === 'limit'
+                ? 'model switched · usage limit'
+                : data().reason === 'back'
+                  ? 'model switched · limit over'
+                  : data().to
+                    ? 'model switched'
+                    : 'needs you · login missing'}
+            </span>
           </header>
           <div class="space-y-2 px-3 py-3 text-[13px] leading-relaxed">
             <p class="font-mono text-[12px]">
@@ -62,37 +79,39 @@ export function FellBack(props: SolidEntryProps) {
             </p>
             <p class="text-muted-foreground">
               {explanation(data())}{' '}
-              <Button
-                aria-label={`Pick another model${suffix()}`}
-                class="inline text-[13px] font-normal text-foreground hover:underline"
-                onClick={() =>
-                  openPicker({
-                    conversationId: props.entry.conversationId,
-                    open: () => setPicker(true),
-                  })
-                }
-                size={null}
-                variant={null}
-              >
-                Pick another
-              </Button>{' '}
-              or{' '}
-              <Button
-                aria-label={`Log in to ${providerOf(data())}${suffix()}`}
-                class="inline text-[13px] font-normal text-foreground hover:underline"
-                onClick={() =>
-                  openLogin({
-                    conversationId: props.entry.conversationId,
-                    close: () => setPicker(false),
-                    open: () => setLogin(true),
-                  })
-                }
-                size={null}
-                variant={null}
-              >
-                log in
-              </Button>
-              .
+              <Show when={!moved(data().reason)}>
+                <Button
+                  aria-label={`Pick another model${suffix()}`}
+                  class="inline text-[13px] font-normal text-foreground hover:underline"
+                  onClick={() =>
+                    openPicker({
+                      conversationId: props.entry.conversationId,
+                      open: () => setPicker(true),
+                    })
+                  }
+                  size={null}
+                  variant={null}
+                >
+                  Pick another
+                </Button>{' '}
+                or{' '}
+                <Button
+                  aria-label={`Log in to ${providerOf(data())}${suffix()}`}
+                  class="inline text-[13px] font-normal text-foreground hover:underline"
+                  onClick={() =>
+                    openLogin({
+                      conversationId: props.entry.conversationId,
+                      close: () => setPicker(false),
+                      open: () => setLogin(true),
+                    })
+                  }
+                  size={null}
+                  variant={null}
+                >
+                  log in
+                </Button>
+                .
+              </Show>
             </p>
           </div>
         </section>
