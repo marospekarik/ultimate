@@ -90,7 +90,7 @@ async function boot() {
   const api = { output() {}, watchDoc: async () => undefined } as unknown as ToolExecutionApi
   const drive = async (steps: object[]) => {
     const result = await browser.execute(
-      { url: server.url, screenshot: false, steps: steps as never },
+      { url: server.url, screenshot: false, timeoutMs: 30_000, steps: steps as never },
       api,
       context,
     )

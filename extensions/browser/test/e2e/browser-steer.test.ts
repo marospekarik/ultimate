@@ -27,6 +27,7 @@ it('ends a browser until when a steer arrives, and lets the run go on', async ()
                 url: server.url,
                 steps: [{ until: { event: 'workspaces.landed' }, timeoutMs: 120_000 }],
                 screenshot: false,
+                timeoutMs: 30_000,
               }),
             ],
             { stopReason: 'toolUse' },
