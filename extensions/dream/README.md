@@ -41,7 +41,7 @@ Dream ships two ordinary context automations that subscribe @ultimate (`built-in
 `"dream": {"beforeCompaction": 30, "afterPause": 20}`, which never changes existing automations; at 8 hours keep-warm has just renewed the prompt cache, so the handoff reads it instead of rewriting it). Each
 is made once per chapter when the harness opens or @ultimate first starts; their ids are kept in
 `dream.after-compaction` and `dream.after-pause` on conversation 1. They show in the Automations panel like any other:
-thresholds are edited there, pausing one stops its dreams, deleting one is remembered (dream does not make it again),
+thresholds are edited there, pausing one stops its dreams, deleting one is remembered (dream does not make it again; an automation created with its key, `dream:dream.after-pause` or `dream:dream.after-compaction`, becomes the built-in again),
 and a new chapter makes them again as the seed carried them (`builtIn`, `builtInPause`: paused stays paused, and an
 edited threshold, pause or cooldown stays edited; a seed without a condition gets the defaults above). A lost
 create's receipt is found by name and trigger target, never by threshold or subscribers, so none is made twice. As

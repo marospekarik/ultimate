@@ -222,6 +222,16 @@ it('ships both built-in triggers, each waking @ultimate, and keeps a deletion', 
   await f.action('delete', { id })
   await ensureAutomation(f.host)
   expect(await f.ids()).toEqual([pause])
+  // An automation made by hand under the built-in's key is the built-in again.
+  const again = (await f.action('create', {
+    name: PAUSE_NAME,
+    condition: { metric: 'context', of: '@ultimate', above: 20 },
+    subscribers: ['@ultimate'],
+    key: 'dream:dream.after-compaction',
+  })) as { id: string }
+  await ensureAutomation(f.host)
+  expect(await f.own()).toBe(again.id)
+  expect(await f.ids()).toEqual([pause, again.id])
 })
 
 it('creates the built-in triggers at the thresholds of the dream setting', async () => {

@@ -89,16 +89,26 @@ export async function ensureAutomation(host: ExtensionHost) {
 async function ensureOne(host: ExtensionHost, builtIn: BuiltIn, seed: Seed | undefined) {
   const { doc, name, condition } = builtIn
   const carried = builtIn.seed(seed)
+  const key = `dream:${doc.definition.kind}`
   const harness = host.harness()
   const state = await harness.snapshot(doc, ROOT_CONVERSATION_ID, context)
-  if (state?.deleted) return
   const remember = (change: { id?: string; deleted?: true }) =>
     harness.commit(async (tx) => {
       Object.assign(await tx.doc(doc, ROOT_CONVERSATION_ID), change)
     }, context)
+  const signal = new AbortController().signal
+  if (state?.deleted) {
+    const list = (await host.invoke('automations', 'list', null, signal)) as Automation[]
+    const remade = list.find((item) => item.key === key)
+    if (!remade) return
+    return harness.commit(async (tx) => {
+      const mark = await tx.doc(doc, ROOT_CONVERSATION_ID)
+      delete mark.deleted
+      mark.id = remade.id
+    }, context)
+  }
   const deletedInPreviousChapter = !state?.id && carried === null
   if (deletedInPreviousChapter) return remember({ deleted: true })
-  const signal = new AbortController().signal
   if (state?.id) {
     const list = (await host.invoke('automations', 'list', null, signal)) as Automation[]
     const deletedByUser = !list.some((item) => item.id === state.id)
@@ -114,7 +124,7 @@ async function ensureOne(host: ExtensionHost, builtIn: BuiltIn, seed: Seed | und
       name,
       condition: carried?.condition ?? condition,
       subscribers: ['@ultimate'],
-      key: `dream:${doc.definition.kind}`,
+      key,
     },
     signal,
   )) as Automation
