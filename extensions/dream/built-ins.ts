@@ -97,6 +97,12 @@ async function ensureOne(host: ExtensionHost, builtIn: BuiltIn, seed: Seed | und
       Object.assign(await tx.doc(doc, ROOT_CONVERSATION_ID), change)
     }, context)
   const signal = new AbortController().signal
+  const forget = () => {
+    host.notice(
+      `Built-in "${name}" is now off: its automation is gone. To bring it back, create an automation with key ${key}, subscribers @ultimate and a context condition on @ultimate.`,
+    )
+    return remember({ deleted: true })
+  }
   if (state?.deleted) {
     const list = (await host.invoke('automations', 'list', null, signal)) as Automation[]
     const remade = list.find((item) => item.key === key)
@@ -108,11 +114,11 @@ async function ensureOne(host: ExtensionHost, builtIn: BuiltIn, seed: Seed | und
     }, context)
   }
   const deletedInPreviousChapter = !state?.id && carried === null
-  if (deletedInPreviousChapter) return remember({ deleted: true })
+  if (deletedInPreviousChapter) return forget()
   if (state?.id) {
     const list = (await host.invoke('automations', 'list', null, signal)) as Automation[]
     const deletedByUser = !list.some((item) => item.id === state.id)
-    if (deletedByUser) return remember({ deleted: true })
+    if (deletedByUser) return forget()
     return
   }
   const ultimate = (await harness.snapshot(Standing, ROOT_CONVERSATION_ID, context))?.ultimate

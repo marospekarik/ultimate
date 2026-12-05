@@ -219,9 +219,12 @@ it('ships both built-in triggers, each waking @ultimate, and keeps a deletion', 
   await ensureAutomation(f.host)
   expect(await f.ids()).toEqual([id, pause])
   // The user deletes it: it stays deleted.
+  const notice = vi.spyOn(f.host, 'notice')
   await f.action('delete', { id })
   await ensureAutomation(f.host)
   expect(await f.ids()).toEqual([pause])
+  expect(notice).toHaveBeenCalledWith(expect.stringContaining(`"${AUTOMATION_NAME}" is now off`))
+  expect(notice).toHaveBeenCalledWith(expect.stringContaining('key dream:dream.after-compaction'))
   // An automation made by hand under the built-in's key is the built-in again.
   const again = (await f.action('create', {
     name: PAUSE_NAME,
