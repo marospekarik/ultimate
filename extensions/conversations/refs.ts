@@ -9,13 +9,15 @@ import type { KeptWork, OverviewState, SummaryRecord } from './types.ts'
 
 /**
  * Pi compacted conversation `conversation`: its summary is entry `entry`; `reason` is Pi's (`threshold`, `overflow`,
- * `manual`). Emitted in a commit of its own right after Pi's, which has no hook; opening announces any a stop missed
+ * `manual`); `source` names who asked for a manual one (`tool: compact in #N`, `keep-warm: pre-cold`, `action: …`),
+ * absent when Pi's own `compact()` ran (the UI) or for an automatic one. Emitted in a commit of its own right after Pi's, which has no hook; opening announces any a stop missed
  * (`compactions.ts`).
  */
 export const Compacted = defineEvent<{
   conversation: ConversationId
   entry: EntryId
   reason?: string
+  source?: string
 }>('conversations.compacted')
 
 /**

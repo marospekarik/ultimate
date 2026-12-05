@@ -26,7 +26,7 @@ It provides the core's `ComposerPlaceholder` (an idle standing agent's composer 
   Answers measure prompt tokens (input plus cache reads and writes); after compaction or a reset it estimates the next
   request until another answer. `at` is Unix milliseconds, `entry` the source entry. A fork starts at `{ at: 0 }`
   rather than inheriting its parent's measurement. The status line reads it, so every browser shows the same number.
-- `conversations.compacted` `{ conversation, entry, reason? }` (`Compacted`) for each compaction summary. Pi appends
+- `conversations.compacted` `{ conversation, entry, reason?, source? }` (`Compacted`; `source` names who asked for a manual one) for each compaction summary. Pi appends
   the summary with no hook in that commit, so a commit watcher emits the event in its own commit; a root document keeps
   the newest entry announced and each open catches up, so a stop in between delays the event instead of losing it.
   The same watcher raises a notice when a background or manual compaction fails.

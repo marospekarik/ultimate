@@ -27,6 +27,7 @@ import type { ResponseReceipt } from '../conversations/summary.ts'
 import { ContextUsageDoc, ConversationsApi } from '../conversations/api.ts'
 import { PauseApi } from '../pause/api.ts'
 import { Standing } from '../subagents/api.ts'
+import { admitCompaction } from '../../lib/compaction.ts'
 import { due, LEAD, precoldAt, PRECOLD_TOKENS, TTL } from './due.shared.ts'
 import { SetAction, StateAction, WarmDoc } from './refs.ts'
 import type { Ping, WarmDocState, WarmState } from './refs.ts'
@@ -303,7 +304,10 @@ function pinger(host: ExtensionHost) {
           return { status: 'running', checkpoint: { phase: 'attempted' } }
         }, ctx)
         if (compacting !== undefined) {
-          await (await host.harness().conversation(compacting, ctx))?.compact(undefined, ctx)
+          await host
+            .harness()
+            .commit((tx) => admitCompaction(tx, compacting!, 'keep-warm: pre-cold'), ctx)
+          host.harness().resume()
           return
         }
         if (!sending) return

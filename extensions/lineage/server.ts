@@ -948,7 +948,7 @@ async function compactTally(tx: Tx, root: ConversationId, instructions?: string)
     throw new Error(`#${root} is not a listed root`)
   const id = root
   if ((await tx.doc(Tally, id)).since === undefined) throw new Error(`#${root} is not a tally`)
-  return admitCompaction(tx, id, instructions)
+  return admitCompaction(tx, id, 'action: lineage compact', instructions)
 }
 
 function rootEvent(entry: EntryRecord): RootEvent | undefined {
@@ -1461,7 +1461,7 @@ export default function lineageExtension(host: ExtensionHost) {
             if (await liveTask(tx, id, CompactionTask.definition.name))
               throw new Error('Already compacting')
             const ultimate = (await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate === id
-            const created = await admitCompaction(tx, id, instructions)
+            const created = await admitCompaction(tx, id, `tool: compact in #${id}`, instructions)
             if (!ultimate)
               (await tx.doc(WokenReceipt, id, String(created), null)).task = await tx.createTask(
                 WakeAfterPlacedManualCompaction,
