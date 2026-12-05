@@ -23,13 +23,15 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
     if (subscription) return subscription
     if (path.endsWith('/available')) return Response.json({ result: true })
     if (path.startsWith('/api/extensions/acp/')) {
-      harness.writes.push({
-        path,
-        source: new Headers(init?.headers).get('x-ultimate-source'),
-        body: JSON.parse(init!.body as string),
-      })
-      if (path.endsWith('/prompt'))
-        return Response.json({ error: 'Antigravity takes only your own input' }, { status: 500 })
+      const source = new Headers(init?.headers).get('x-ultimate-source')
+      harness.writes.push({ path, source, body: JSON.parse(init!.body as string) })
+      if (source !== 'person')
+        return Response.json(
+          {
+            error: 'Antigravity composer controls are for people. Agents use the antigravity tool.',
+          },
+          { status: 500 },
+        )
     }
     return Response.json({ result: null })
   })
@@ -108,7 +110,7 @@ it('names the picker, composer, config and permission controls distinctly and ga
   await settle()
   expect(page.textContent).not.toContain('Pi composer')
   const text = page.querySelector('textarea')!
-  text.setRangeText('Not a personal prompt')
+  text.setRangeText('An agent-authored prompt')
   text.dispatchEvent(new InputEvent('input', { bubbles: true }))
   flush()
   const send = agent.snapshot().find((item) => item.label === 'Send prompt to Antigravity #1')!
@@ -117,7 +119,7 @@ it('names the picker, composer, config and permission controls distinctly and ga
     {
       path: '/api/extensions/acp/actions/prompt',
       source: 'agent',
-      body: { args: { text: 'Not a personal prompt' }, conversationId: 1 },
+      body: { args: { text: 'An agent-authored prompt' }, conversationId: 1 },
     },
   ])
 
@@ -160,7 +162,7 @@ it('names the picker, composer, config and permission controls distinctly and ga
   expect(harness.writes).toHaveLength(2)
   approve = true
   expect(await agent.act({ steps: [{ ref: permit.ref, action: 'press' }] })).toMatchObject({
-    ok: true,
+    ok: false,
   })
   approve = false
   expect(harness.writes.at(-1)).toEqual({

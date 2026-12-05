@@ -15,10 +15,14 @@ import { inProcess } from '../../lib/errors.shared.ts'
 import { batch, deadline } from '../../lib/timers.shared.ts'
 import { spawn, execFile } from '../../lib/spawn.ts'
 import type { ActionContext } from '../../server/actions.ts'
+import type { UiAttribution, Writer } from '../../shared/events.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { Concluded, ConversationsApi, ExternalSessions } from '../conversations/api.ts'
 import { TailscaleApi } from '../tailscale/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
+import { AcpApi } from './api.ts'
+import type { AcpStart, AcpTurnResult } from './api.ts'
+import { offered, openMcp } from './mcp.ts'
 import {
   AvailableAction,
   CancelAction,
@@ -45,20 +49,32 @@ import {
 export const docs = [Session, Turn]
 
 const command = () => process.env.ULTIMATE_AGY_COMMAND || 'agy'
-const ownInput = 'Antigravity takes only your own input'
+const acpInput = 'Send Antigravity prompts from its composer or the antigravity tool.'
 const offline = 'Antigravity is offline'
+const composerOnly =
+  'Antigravity composer controls are for people. Agents use the antigravity tool.'
+const setup = 'Install the Antigravity CLI and run `agy` once to log in.'
 
 type Live = {
   child: ChildProcess
   rpc: Rpc
+  mcp: Awaited<ReturnType<typeof openMcp>>
   sessionId?: string
   loading: boolean
   updates: Record<string, unknown>[]
+  mirroredTools: Set<string>
   flush: ReturnType<typeof batch>
   finished: Promise<void>
   stopping?: boolean
   permission?: { ask: PermissionAsk; answer: (outcome: Json) => void }
 }
+
+type Prompt = { stopped: boolean; cancelled?: boolean; response: string; lastResponse?: string }
+type PromptFrom =
+  | { caller: ConversationId; signal?: AbortSignal }
+  | { by: UiAttribution; writer?: Writer }
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 function text(args: unknown, name: string) {
   const value = record(args)[name]
@@ -70,9 +86,10 @@ export function makeClient(host: ExtensionHost) {
   const conversations = host.need(ConversationsApi)
   const workspaces = host.need(WorkspacesApi)
   const live = new Map<ConversationId, Live>()
-  const prompts = new Map<ConversationId, { stopped: boolean }>()
+  const prompts = new Map<ConversationId, Prompt>()
   const holds = new Map<ConversationId, number>()
   let closed = true
+  let shutdown = new AbortController()
   const commit = <T>(change: (tx: Tx) => Promise<T>) => host.harness().commit(change, context)
   const edit = (id: ConversationId, change: (session: Partial<AcpSession>) => void) =>
     commit(async (tx) => change(await tx.doc(Session, id)))
@@ -97,7 +114,7 @@ export function makeClient(host: ExtensionHost) {
       const session = await tx.doc(Session, id)
       if (session.status !== 'offline') session.status = 'error'
       delete session.permission
-      session.error = error instanceof Error ? error.message : String(error)
+      session.error = errorText(error)
       await settleTurn(tx, id)
       await appendAssistant(tx, id, [], 'error', session.error)
     })
@@ -122,6 +139,7 @@ export function makeClient(host: ExtensionHost) {
     agent.child.kill()
     const cancelDeadline = deadline(1500, () => agent.child.kill('SIGKILL'))
     try {
+      await agent.mcp.endTurn()
       await agent.finished
     } finally {
       cancelDeadline()
@@ -162,11 +180,37 @@ export function makeClient(host: ExtensionHost) {
       throw error
     }
   }
-  host.implement(ExternalSessions, { stop })
+  async function included(tx: Tx, id: ConversationId, blocked: Pick<Set<ConversationId>, 'has'>) {
+    if (blocked.has(id)) return true
+    for (let caller = (await tx.doc(Session, id)).caller; caller !== undefined;) {
+      if (blocked.has(caller)) return true
+      caller = (await tx.conversation(caller))?.owner?.conversationId
+    }
+    return false
+  }
+
+  async function affected(
+    tx: Tx,
+    blocked: Set<ConversationId>,
+    candidates: Iterable<ConversationId> = new Set([...live.keys(), ...prompts.keys()]),
+  ) {
+    const ids: ConversationId[] = []
+    for (const id of candidates) if (await included(tx, id, blocked)) ids.push(id)
+    return ids
+  }
+
+  host.implement(ExternalSessions, {
+    async stop(ids) {
+      const delegated = await commit((tx) => affected(tx, new Set(ids)))
+      return stop([...new Set([...ids, ...delegated])])
+    },
+  })
 
   host.onOpen(async (opened) => {
+    shutdown = new AbortController()
     opened.defer(async () => {
       closed = true
+      shutdown.abort()
       ;(await stop([...new Set([...live.keys(), ...prompts.keys()])]))[Symbol.dispose]()
     })
     const ids = await commit(async (tx) => {
@@ -191,8 +235,10 @@ export function makeClient(host: ExtensionHost) {
   const StopConcluded = defineEffect<{ ids: ConversationId[] }, null>(
     'acp.stop-concluded',
     async ({ ids }) => {
-      const concluded = await commit((tx) => conversations.concludedIn(tx))
-      ;(await stop(ids.filter((id) => concluded.has(id))))[Symbol.dispose]()
+      const concluded = await commit(async (tx) =>
+        affected(tx, await conversations.concludedIn(tx), ids),
+      )
+      ;(await stop(concluded))[Symbol.dispose]()
       return null
     },
     async (_tx, _input, outcome) => {
@@ -203,7 +249,7 @@ export function makeClient(host: ExtensionHost) {
     'stop-concluded',
     [Concluded],
     async (tx, event) => {
-      const ids = event.data.conversations.filter((id) => live.has(id) || prompts.has(id))
+      const ids = await affected(tx, new Set(event.data.conversations))
       if (!ids.length) return
       await tx.createTask(
         StopConcluded,
@@ -219,13 +265,14 @@ export function makeClient(host: ExtensionHost) {
   )
 
   async function admit(tx: Tx, id: ConversationId) {
-    if (closed || holds.has(id)) throw new Error(offline)
-    if ((await conversations.concludedIn(tx)).has(id))
-      throw new Error('This ACP conversation is concluded')
+    if (closed || (await included(tx, id, holds))) throw new Error(offline)
+    if (await included(tx, id, await conversations.concludedIn(tx)))
+      throw new Error('This ACP conversation or its caller is concluded')
   }
 
-  async function connect(id: ConversationId, prompt?: { stopped: boolean }) {
+  async function connect(id: ConversationId, prompt?: Prompt, signal?: AbortSignal) {
     const check = () => {
+      signal?.throwIfAborted()
       if (closed || holds.has(id) || prompt?.stopped) throw new Error(offline)
     }
     check()
@@ -244,12 +291,30 @@ export function makeClient(host: ExtensionHost) {
     }
     const conversation = await host.harness().conversation(id, context)
     const cwd = (await conversation?.agent(context))?.cwd ?? host.projectRoot
-    const previous = await commit(async (tx) => {
+    const { sessionId: previous, skipPermissions } = await commit(async (tx) => {
       await admit(tx, id)
-      return (await tx.doc(Session, id)).sessionId
+      const state = await tx.doc(Session, id)
+      return { sessionId: state.sessionId, skipPermissions: state.skipPermissions }
     })
-    check()
-    const child = spawn(command(), ['acp'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] })
+    const mcp = await openMcp(
+      host,
+      id,
+      () => flush(id, agent),
+      (tx) => admit(tx, id),
+      shutdown.signal,
+    )
+    let child
+    try {
+      check()
+      child = spawn(
+        command(),
+        ['acp', ...(skipPermissions ? ['--dangerously-skip-permissions'] : [])],
+        { cwd, stdio: ['pipe', 'pipe', 'ignore'] },
+      )
+    } catch (error) {
+      await mcp.close()
+      throw error
+    }
     const rpc = connectRpc(child.stdout, child.stdin, {
       disconnect: () => child.kill(),
       notify(method, params) {
@@ -258,6 +323,25 @@ export function makeClient(host: ExtensionHost) {
         if (agent.sessionId && request.sessionId !== agent.sessionId) return
         const update = record(request.update)
         if (agent.loading && update.sessionUpdate !== 'config_option_update') return
+        const turn = prompts.get(id)
+        if (turn && update.sessionUpdate === 'agent_message_chunk') {
+          const content = record(update.content)
+          if (content.type === 'text') turn.response += str(content.text)
+        } else if (turn && update.sessionUpdate === 'tool_call') {
+          if (turn.response.trim()) turn.lastResponse = turn.response
+          turn.response = ''
+        }
+        if (
+          (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') &&
+          typeof update.toolCallId === 'string'
+        ) {
+          if (
+            str(update.name).startsWith('mcp_ultimate_') ||
+            str(update.title).startsWith('Run mcp_ultimate_')
+          )
+            agent.mirroredTools.add(update.toolCallId)
+          if (agent.mirroredTools.has(update.toolCallId)) return
+        }
         agent.updates.push(update)
         agent.flush()
       },
@@ -295,13 +379,16 @@ export function makeClient(host: ExtensionHost) {
     const agent: Live = {
       child,
       rpc,
+      mcp,
       loading: false,
       updates: [],
+      mirroredTools: new Set(),
       flush: batch(120, () => run(flush(id, agent))),
       finished: exited.then(async () => {
         rpc.close(new Error(offline))
         endPermission(agent)
         try {
+          await mcp.close().catch(report)
           await flush(id, agent).catch(report)
           await commit((tx) => markOffline(tx, id))
         } finally {
@@ -312,16 +399,25 @@ export function makeClient(host: ExtensionHost) {
     live.set(id, agent)
     child.on('error', (error) => rpc.close(error))
     run(agent.finished)
+    const abort = () => run(stopAgent(agent))
+    const setupFailure = (error: unknown): never => {
+      if (signal?.aborted || agent.stopping || prompt?.stopped || prompt?.cancelled) throw error
+      throw new Error(`${errorText(error)}. ${setup}`, { cause: error })
+    }
+    signal?.addEventListener('abort', abort, { once: true })
     try {
+      check()
       const init = record(
-        await rpc.request('initialize', {
-          protocolVersion: 1,
-          clientCapabilities: {
-            fs: { readTextFile: false, writeTextFile: false },
-            terminal: false,
-          },
-          clientInfo: { name: 'ultimate', title: 'Ultimate', version: '1' },
-        }),
+        await rpc
+          .request('initialize', {
+            protocolVersion: 1,
+            clientCapabilities: {
+              fs: { readTextFile: false, writeTextFile: false },
+              terminal: false,
+            },
+            clientInfo: { name: 'ultimate', title: 'Ultimate', version: '1' },
+          })
+          .catch(setupFailure),
       )
       let session: Record<string, unknown>
       if (previous) {
@@ -329,16 +425,22 @@ export function makeClient(host: ExtensionHost) {
           throw new Error('Antigravity cannot reload this session')
         agent.loading = true
         session = record(
-          await rpc.request('session/load', { sessionId: previous, cwd, mcpServers: [] }),
+          await rpc
+            .request('session/load', { sessionId: previous, cwd, mcpServers: mcp.servers })
+            .catch(setupFailure),
         )
         agent.loading = false
         agent.sessionId = previous
       } else {
-        session = record(await rpc.request('session/new', { cwd, mcpServers: [] }))
+        session = record(
+          await rpc.request('session/new', { cwd, mcpServers: mcp.servers }).catch(setupFailure),
+        )
         agent.sessionId = text(session, 'sessionId')
       }
       if (agent.stopping || live.get(id) !== agent) throw new Error(offline)
-      await edit(id, (state) => {
+      await commit(async (tx) => {
+        await admit(tx, id)
+        const state = await tx.doc(Session, id)
         state.sessionId = agent.sessionId
         if (Array.isArray(session.configOptions))
           state.config = configOptions(session.configOptions)
@@ -347,43 +449,66 @@ export function makeClient(host: ExtensionHost) {
       })
       return agent
     } catch (error) {
-      agent.child.kill()
+      await stopAgent(agent)
       throw error
+    } finally {
+      signal?.removeEventListener('abort', abort)
     }
   }
 
-  return {
+  async function create({
+    cwd,
+    caller,
+    skipPermissions,
+    isolated,
+  }: Partial<AcpStart> & { cwd: string; isolated?: boolean }) {
+    const tools = await offered(
+      host.harness(),
+      caller ?? ROOT_CONVERSATION_ID,
+      context,
+      caller !== undefined,
+    )
+    const id = await commit(async (tx) => {
+      if (closed) throw new Error(offline)
+      const { id: created } = await tx.createConversation({ ownership: { kind: 'ownerless' } })
+      await configure(tx, created, {
+        cwd,
+        tools,
+        modelTools: tools,
+        model: null,
+        compaction: { enabled: false },
+      })
+      Object.assign(await tx.doc(host.metadata, created), {
+        title: agentName,
+        label: 'acp',
+        external: 'antigravity',
+      })
+      await conversations.setAutomaticSummaries(tx, created, false)
+      Object.assign(await tx.doc(Session, created), {
+        status: 'connecting',
+        config: [],
+        ...(caller === undefined ? {} : { caller, skipPermissions }),
+      } satisfies AcpSession)
+      if (isolated) await workspaces.create(tx, created, cwd)
+      return created
+    })
+    host.harness().resume()
+    return id
+  }
+
+  const client = {
     StopConcluded,
     async start(isolated: boolean) {
-      const id = await commit(async (tx) => {
-        if (closed) throw new Error(offline)
-        const { id: created } = await tx.createConversation({ ownership: { kind: 'ownerless' } })
-        await configure(tx, created, {
-          cwd: host.projectRoot,
-          tools: [],
-          model: null,
-          compaction: { enabled: false },
-        })
-        Object.assign(await tx.doc(host.metadata, created), {
-          title: agentName,
-          label: 'acp',
-          external: 'antigravity',
-        })
-        await conversations.setAutomaticSummaries(tx, created, false)
-        Object.assign(await tx.doc(Session, created), {
-          status: 'connecting',
-          config: [],
-        } satisfies AcpSession)
-        if (isolated) await workspaces.create(tx, created, host.projectRoot)
-        return created
-      })
-      host.harness().resume()
+      const id = await create({ isolated, cwd: host.projectRoot })
       run(connect(id).catch((error: unknown) => fail(id, error)))
       return { id: Number(id) }
     },
-    async prompt(id: ConversationId, words: string) {
+    async prompt(id: ConversationId, words: string, from: PromptFrom) {
+      if (!words.trim()) throw new Error('Expected prompt text')
+      const signal = 'caller' in from ? from.signal : undefined
+      signal?.throwIfAborted()
       if (prompts.has(id)) throw new Error('Antigravity is still working')
-      const prompt = { stopped: false }
+      const prompt: Prompt = { stopped: false, response: '' }
       prompts.set(id, prompt)
       const forget = () => {
         if (prompts.get(id) === prompt) prompts.delete(id)
@@ -391,14 +516,21 @@ export function makeClient(host: ExtensionHost) {
       try {
         await commit(async (tx) => {
           await admit(tx, id)
+          signal?.throwIfAborted()
           if (prompt.stopped) throw new Error(offline)
           const session = await tx.doc(Session, id)
           if (!session.status) throw new Error('This is not an ACP conversation')
+          if ('caller' in from && session.caller !== from.caller)
+            throw new Error('This Antigravity conversation belongs to a different caller')
           if (session.status === 'running' || session.status === 'connecting')
             throw new Error('Antigravity is still working')
           await tx.appendEntry(id, {
             kind: 'pi.user',
             model: [{ role: 'user', content: words, timestamp: Date.now() }],
+            data:
+              'caller' in from
+                ? { source: 'agent', conversation: from.caller }
+                : { source: from.by.source, ...from.writer },
           })
           session.status = 'running'
           delete session.error
@@ -408,48 +540,88 @@ export function makeClient(host: ExtensionHost) {
         throw error
       }
       let active: Live | undefined
-      run(
-        (async () => {
+      const response = () =>
+        prompt.response.trim() ? prompt.response : (prompt.lastResponse ?? '')
+      const interrupted = (): AcpTurnResult => ({
+        stopReason: 'interrupted',
+        response: response(),
+        error: 'Antigravity was stopped; the prompt was not repeated.',
+      })
+      const abort = () => run(stopSession(id))
+      const settle = (stopReason: string, agent?: Live) =>
+        commit(async (tx) => {
+          if (prompt.stopped) return
+          const session = await tx.doc(Session, id)
+          session.status = agent && live.get(id) === agent ? 'idle' : 'offline'
+          delete session.permission
+          await settleTurn(tx, id)
+          if (stopReason !== 'end_turn')
+            await appendAssistant(
+              tx,
+              id,
+              [],
+              stopReason === 'cancelled' ? 'aborted' : 'error',
+              stopReason === 'cancelled' ? 'Stopped' : `Stopped: ${stopReason}`,
+            )
+        })
+      const finish = async (): Promise<AcpTurnResult> => {
+        signal?.addEventListener('abort', abort, { once: true })
+        if (signal?.aborted) abort()
+        try {
           const agent = (active = await connect(id, prompt))
-          if (agent.stopping || prompt.stopped) return
-          const result = record(
-            await agent.rpc.request('session/prompt', {
-              sessionId: agent.sessionId!,
-              prompt: [{ type: 'text', text: words }],
-            }),
-          )
-          if (agent.stopping || prompt.stopped) return
+          if (agent.stopping || prompt.stopped) return interrupted()
+          let result: Record<string, unknown> = {}
+          if (!prompt.cancelled) {
+            agent.mirroredTools.clear()
+            agent.mcp.startTurn()
+            result = record(
+              await agent.rpc.request('session/prompt', {
+                sessionId: agent.sessionId!,
+                prompt: [{ type: 'text', text: words }],
+              }),
+            )
+          }
+          if (agent.stopping || prompt.stopped) return interrupted()
           endPermission(agent)
           await flush(id, agent)
-          const stopReason = str(result.stopReason)
-          await commit(async (tx) => {
-            if (prompt.stopped) return
-            const session = await tx.doc(Session, id)
-            session.status = live.get(id) === agent ? 'idle' : 'offline'
-            delete session.permission
-            await settleTurn(tx, id)
-            if (stopReason && stopReason !== 'end_turn')
-              await appendAssistant(
-                tx,
-                id,
-                [],
-                stopReason === 'cancelled' ? 'aborted' : 'error',
-                stopReason === 'cancelled' ? 'Stopped' : `Stopped: ${stopReason}`,
-              )
-          })
-        })()
-          .catch((error: unknown) =>
-            prompt.stopped || active?.stopping ? undefined : fail(id, error),
-          )
-          .finally(forget),
-      )
+          const stopReason = prompt.cancelled ? 'cancelled' : text(result, 'stopReason')
+          const tokens = record(result.usage).totalTokens
+          await settle(stopReason, agent)
+          return prompt.stopped
+            ? interrupted()
+            : {
+                stopReason,
+                response: response(),
+                ...(typeof tokens === 'number' ? { tokens } : {}),
+              }
+        } catch (error) {
+          if (prompt.stopped || closed) return interrupted()
+          if (prompt.cancelled) {
+            await settle('cancelled', active)
+            return { stopReason: 'cancelled', response: response() }
+          }
+          if (active?.stopping) return interrupted()
+          await fail(id, error)
+          return { stopReason: 'error', response: response(), error: errorText(error) }
+        } finally {
+          signal?.removeEventListener('abort', abort)
+          await active?.mcp.endTurn()
+          forget()
+        }
+      }
+      const done = finish()
+      run(done)
+      return { done }
     },
     async cancel(id: ConversationId) {
+      const prompt = prompts.get(id)
+      if (prompt) prompt.cancelled = true
       const agent = live.get(id)
       if (!agent) return stopSession(id)
       const request = agent.permission?.ask.id
       cancelAgent(agent)
       if (!agent.sessionId) agent.child.kill()
+      await agent.mcp.endTurn()
       await edit(id, (session) => {
         if (session.permission?.id === request) delete session.permission
       })
@@ -491,11 +663,28 @@ export function makeClient(host: ExtensionHost) {
       })
     },
   }
+  host.implement(AcpApi, {
+    async start(options, signal) {
+      signal?.throwIfAborted()
+      const id = await create(options)
+      try {
+        await connect(id, undefined, signal)
+      } catch (error) {
+        await fail(id, error)
+        throw error
+      }
+      return id
+    },
+    async prompt(id, words, caller, signal) {
+      return (await client.prompt(id, words, { caller, signal })).done
+    },
+  })
+  return client
 }
 
 const clients = new WeakMap<ExtensionHost, ReturnType<typeof makeClient>>()
 const client = (ctx: ActionContext) => {
-  if (ctx.by.source !== 'person') throw new Error(ownInput)
+  if (ctx.by.source !== 'person') throw new Error(composerOnly)
   const owner = ctx.host.want(TailscaleApi)?.status().owner
   if (ctx.by.login && ctx.by.login !== owner)
     throw new Error(
@@ -522,7 +711,7 @@ export const actions = {
     client(ctx).start(record(args).isolated === true),
   ),
   prompt: implementAction(PromptAction, async (args, ctx) => {
-    await client(ctx).prompt(shown(ctx), text(args, 'text'))
+    await client(ctx).prompt(shown(ctx), text(args, 'text'), ctx)
     return null
   }),
   cancel: implementAction(CancelAction, async (_args, ctx) => {
@@ -551,7 +740,7 @@ export default function acp(host: ExtensionHost) {
     hooks: [
       hook(GenerationTask, {
         refuseInput: async (_input, { tx, conversationId }) =>
-          (await tx.doc(Session, conversationId)).status ? ownInput : undefined,
+          (await tx.doc(Session, conversationId)).status ? acpInput : undefined,
       }),
     ],
   })

@@ -37,7 +37,7 @@ Only inside codemode. The prompt lists the helpers; their full signatures are he
 ```ts
 declare const ultimate: {
   /** Current machine, process, persistence, resources and build identity. */
-  system(): Promise<unknown>
+  system(options?: { project?: string; machine?: string }): Promise<unknown>
   /** Project folders, JSON conversation summaries and URLs of running instances. */
   projects(): Promise<unknown[]>
   /** Durable UI state of the root conversation: what the user is looking at. */
@@ -85,7 +85,7 @@ declare const ultimate: {
   >
   /** The calls of one trace nested under their parents (`children`), in start order. */
   traceTree(traceId: string, options?: { project?: string; machine?: string }): Promise<unknown[]>
-  /** All stored conversations: id, owner, and for listed ones title, label, cwd, busy, inputAt and concluded. chapter reads another chapter read-only (not with project); cross-chapter links are written <chapter>#123. */
+  /** All stored conversations: id, owner, and for listed ones title, label, cwd, busy, inputAt and concluded. Live rows also give `underway`: own work, owned subagents or queued background results at any depth. chapter reads another chapter read-only (not with project); cross-chapter links are written <chapter>#123. */
   conversations(options?: {
     project?: string
     machine?: string
@@ -185,7 +185,7 @@ activity. Unknown names list the chapters; `chapter` and `project` cannot be com
 
 ### Other projects
 
-`conversations`, `entries`, `search`, `trace`, `traceTree` and `doc` take `{ project, machine? }` and then read that
+`system`, `conversations`, `entries`, `search`, `trace`, `traceTree` and `doc` take `{ project, machine? }` and then read that
 project, read-only; `doc` there reads conversation 1 unless one is named. `project` is a name (`my-app`) or a key
 (`github.com/acme/my-app`), case-insensitive. Only a running instance answers, found in this order:
 
