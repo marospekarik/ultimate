@@ -5,7 +5,7 @@ import { withAbortSignal } from '@earendil-works/chord/context'
 import { afterEach, expect, it, vi } from 'vitest'
 import { context } from '../../../server/harness.ts'
 import { runGroup } from '../../../lib/process-group.ts'
-import { landerSettings, limitsFor, runLanderCheck as run } from '../lander.ts'
+import { landerSettings, limitsFor, runLanderCheck as run, untouchedFailures } from '../lander.ts'
 
 vi.mock('../../../lib/process-group.ts', () => ({ runGroup: vi.fn<typeof runGroup>() }))
 const runLanderCheck = (
@@ -217,4 +217,11 @@ it('keeps the result of a check whose TMPDIR cannot be removed', async () => {
     if (left) await chmod(join(temp, left, 'locked'), 0o700)
     await rm(temp, { recursive: true, force: true })
   }
+})
+
+it('calls a failure load only when every failed file is outside the change', () => {
+  const failure = ' FAIL  |solid-dom| test/models.test.ts > falls back\nnoise'
+  expect(untouchedFailures(failure, ['extensions/x/a.ts'])).toBe(true)
+  expect(untouchedFailures(failure, ['test/models.test.ts'])).toBe(false)
+  expect(untouchedFailures('exit 1', [])).toBe(false)
 })
