@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import {
   type FauxResponseFactory,
   fauxAssistantMessage,
@@ -10,18 +10,17 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { changes } from '../../server.ts'
 import { context } from '../../../../server/harness.ts'
 import { LiveDoc } from '@earendil-works/pi-durable'
-import { fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
+import { prebuiltServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
 
 let directory: string
-let server: Awaited<ReturnType<typeof fauxServer>>
-// The first test starts the shared server, like every other server test, inside its own budget: started in
-// beforeAll it outran the 10 s hook limit under the lander's load (landings #23188, #30933, #31059 in #19585).
-let starting: Promise<typeof server> | undefined
+let server: Awaited<ReturnType<typeof prebuiltServer>>
+// The run's shared source copy: a copy of its own made this hook overrun its 10 s on a loaded 2-worker CI.
 beforeAll(async () => {
   directory = await temp('ultimate-bash-interrupt-')
+  server = await prebuiltServer({ home: join(directory, 'home'), userHome: directory })
 })
 afterAll(async () => {
-  await (await starting)?.close()
+  await server.close()
   await removeTemp(directory)
 })
 
@@ -36,11 +35,6 @@ const cancel = (callId?: string) =>
   }).then(({ status, data }) => ({ status, error: (data as { error?: string }).error }))
 
 async function run(args: Record<string, unknown>, input?: 'steer' | 'followUp' | 'cancel') {
-  server = await (starting ??= fauxServer({
-    ultimateRoot: resolve('.'),
-    home: join(directory, 'home'),
-    userHome: directory,
-  }))
   const cancels: { status: number; error?: string }[] = []
   let callId: string | undefined
   const started = join(directory, `started-${Math.random()}`)
