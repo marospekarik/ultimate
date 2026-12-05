@@ -19,6 +19,7 @@ import automations, { actions, Automations } from '../server.ts'
 import type { Automation } from '../server.ts'
 import type { ActionContext } from '../../../server/actions.ts'
 import type { SubagentsService } from '../../subagents/api.ts'
+import type { AutomationsService } from '../api.ts'
 import { createChild } from '../../subagents/children.ts'
 import { apis, eventHost, openers, temp, until as waitFor } from '../../../test/helpers.ts'
 
@@ -855,4 +856,33 @@ it('names the next fire in UTC and from now in the tool receipt and list', async
   expect(list[0]).toContain('next: 2026-11-20T13:00:00Z')
   expect(list[1]).not.toContain('next:')
   expect(list[2]).toContain('next: 2026-11-22T19:00:00Z')
+})
+
+it('overview lists each automation in one line without prompts, scripts or secrets', async () => {
+  const f = await fixture()
+  const target = await f.opened.harness.commit(async (tx) => {
+    const child = await tx.createConversation({ ownership: { kind: 'ownerless' } })
+    await configure(tx, child.id, {})
+    return child
+  }, context)
+  const a = (await f.action('create', {
+    name: 'Report',
+    prompt: 'Secret prompt text',
+    schedule: 'every 1h',
+    subscribers: [target.id],
+  })) as Automation
+  const service = f.provided.get('automations') as AutomationsService
+  expect(await service.overview()).toEqual([
+    {
+      id: a.id,
+      name: 'Report',
+      trigger: expect.any(String),
+      enabled: true,
+      done: false,
+      subscribers: [target.id],
+      prompt: true,
+      fires: 0,
+    },
+  ])
+  expect(JSON.stringify(await service.overview())).not.toContain('Secret prompt text')
 })

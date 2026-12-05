@@ -134,6 +134,23 @@ declare const ultimate: {
   taskGraph(): Promise<unknown>
   /** Model metadata (no credentials or provider headers). */
   models(): Promise<unknown[]>
+  /** Automations as one line each: id, name, trigger, enabled, done, subscribers, prompt (yes/no), fires, script state and its last error. No prompts, script text or secrets. Also reads another project with `{ project }`. */
+  automations(options?: { project?: string; machine?: string }): Promise<
+    {
+      id: string
+      name: string
+      trigger: string
+      enabled: boolean
+      done: boolean
+      subscribers: (number | string)[]
+      prompt: boolean
+      fires: number
+      lastFireAt?: number
+      scope?: 'project'
+      scriptState?: 'writing' | 'running' | 'investigating' | 'failed' | 'stopped' | 'done'
+      lastError?: string
+    }[]
+  >
   /** Agent definitions for subagents and automations, the files that failed to parse, user or project files replacing a built-in, and the project's `.ultimate/` setup decision: its definitions apply only once trusted. To change one, edit its file. */
   agents(): Promise<{
     definitions: {
@@ -165,7 +182,7 @@ declare const ultimate: {
 ```
 
 - `ultimate.system()`, `projects()`, `uiState()`, `extensions()`, `catalogue()`, `taskGraph()`, `models()` (no
-  credentials or provider headers), `agents()`.
+  credentials or provider headers), `agents()`, `automations()` (the ledger is a session document, so `doc` cannot read it).
 - `ultimate.apis()` lists every enabled extension with an `api.ts` or `refs.ts`, summarised by the first sentence of
   its opening doc comment; `ultimate.api(name)` returns both files under `// <name>/<file>: …` headers. List first,
   read the one you need. Services in them are not callable from codemode; act through `tools.action`.
@@ -185,7 +202,7 @@ activity. Unknown names list the chapters; `chapter` and `project` cannot be com
 
 ### Other projects
 
-`system`, `conversations`, `entries`, `search`, `trace`, `traceTree` and `doc` take `{ project, machine? }` and then read that
+`system`, `conversations`, `entries`, `search`, `trace`, `traceTree`, `doc` and `automations` take `{ project, machine? }` and then read that
 project, read-only; `doc` there reads conversation 1 unless one is named. `project` is a name (`my-app`) or a key
 (`github.com/acme/my-app`), case-insensitive. Only a running instance answers, found in this order:
 

@@ -74,6 +74,20 @@ export type Automation = {
   lastFireAt?: number
 }
 export type AutomationListItem = Automation & { alive: boolean }
+export type AutomationSummary = {
+  id: string
+  name: string
+  trigger: string
+  enabled: boolean
+  done: boolean
+  subscribers: Subscriber[]
+  prompt: boolean
+  fires: number
+  lastFireAt?: number
+  scope?: 'project'
+  scriptState?: NonNullable<Automation['script']>['state']
+  lastError?: string
+}
 export type CreateArgs = {
   name: string
   schedule?: string | Schedule
