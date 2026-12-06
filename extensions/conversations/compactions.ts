@@ -37,10 +37,14 @@ export function compactionEvents(
     for (const entry of compactions) {
       if (entry.id <= through) continue
       const reason = entry.data?.reason
+      const input =
+        entry.byTaskId === undefined ? undefined : (await tx.task(entry.byTaskId))?.input
+      const source = (input as { source?: string } | null | undefined)?.source
       await host.emit(tx, Compacted, {
         conversation: entry.conversationId,
         entry: entry.id,
         ...(reason ? { reason } : {}),
+        ...(source ? { source } : {}),
       })
     }
     if (upTo > through) announced.through = upTo

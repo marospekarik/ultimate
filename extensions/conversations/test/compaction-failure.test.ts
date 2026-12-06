@@ -7,6 +7,7 @@ import type { JsonValue } from '@earendil-works/chord/json'
 import { expect, it } from 'vitest'
 import { compactionEvents } from '../compactions.ts'
 import { openers, until } from '../../../test/helpers.ts'
+import { admitCompaction } from '../../../lib/compaction.ts'
 import { parseConversationId } from '../../../lib/ids.shared.ts'
 
 async function watched(storage = new MemoryStorage()) {
@@ -136,6 +137,31 @@ it('keeps announcing compactions after one without a payload', async () => {
       { conversation: root.id },
       { conversation: root.id, reason: 'manual' },
     ])
+  } finally {
+    await close()
+    await harness.close(context)
+  }
+})
+
+it('names who asked for a manual compaction', async () => {
+  const { harness, root, faux, emitted, close } = await watched()
+  try {
+    await harness.commit(async (tx) => {
+      for (let n = 0; n < 8; n++)
+        await tx.appendEntry(root.id, {
+          kind: 'pi.user',
+          model: [{ role: 'user', content: `Part ${n} ${'word '.repeat(4000)}`, timestamp: n }],
+        })
+    }, context)
+    faux.setResponses([fauxAssistantMessage('Summary')])
+    const task = await harness.commit(
+      (tx) => admitCompaction(tx, root.id, 'tool: compact in #7'),
+      context,
+    )
+    harness.resume()
+    await harness.waitForTask(task, context)
+    await until(() => emitted.length === 1)
+    expect(emitted[0]).toMatchObject({ reason: 'manual', source: 'tool: compact in #7' })
   } finally {
     await close()
     await harness.close(context)

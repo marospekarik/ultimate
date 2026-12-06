@@ -146,7 +146,12 @@ it("lists a root's newest landings, notes, branches and compactions, and compact
     (await log.recent({ events: [Compacted] })).filter(({ data }) => data.conversation === 1)
   await until(async () => (await rootCompactions()).length === 1)
   const [compacted] = await rootCompactions()
-  expect(compacted.data).toEqual({ conversation: 1, entry: expect.any(Number), reason: 'manual' })
+  expect(compacted.data).toEqual({
+    conversation: 1,
+    entry: expect.any(Number),
+    reason: 'manual',
+    source: 'action: lineage compact',
+  })
   await server.harness.waitForIdle(context)
   expect(await rootCompactions()).toHaveLength(1)
 })

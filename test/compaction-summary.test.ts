@@ -31,7 +31,7 @@ it('rejects a second compaction while the first sleeps between retries', async (
     faux.setResponses([
       fauxAssistantMessage('', { stopReason: 'error', errorMessage: '529 overloaded' }),
     ])
-    const taskId = await harness.commit((tx) => admitCompaction(tx, root.id), context)
+    const taskId = await harness.commit((tx) => admitCompaction(tx, root.id, 'test'), context)
     const sleeping = Promise.withResolvers<void>()
     const detach = onCommit(harness, ({ changes }) => {
       for (const change of changes)
@@ -45,9 +45,9 @@ it('rejects a second compaction while the first sleeps between retries', async (
     try {
       harness.resume()
       await sleeping.promise
-      await expect(harness.commit((tx) => admitCompaction(tx, root.id), context)).rejects.toThrow(
-        `#${root.id} is already compacting`,
-      )
+      await expect(
+        harness.commit((tx) => admitCompaction(tx, root.id, 'test'), context),
+      ).rejects.toThrow(`#${root.id} is already compacting`)
     } finally {
       detach()
     }
