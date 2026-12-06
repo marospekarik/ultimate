@@ -150,6 +150,19 @@ export const limitsFor = (check: Check, limits: CheckLimits): CheckLimits => {
   return { stall, total }
 }
 const vitestFailureLine = /^\s*(FAIL|×|✗)\s/
+const failedTestFile = /[\w./-]+\.test\.(?:ts|solid\.tsx)/
+
+export const untouchedFailures = (failure: string, changed: string[]) => {
+  const files = new Set(
+    failure
+      .split('\n')
+      .map((line) => stripVTControlCharacters(line))
+      .filter((line) => vitestFailureLine.test(line))
+      .map((line) => line.match(failedTestFile)?.[0]),
+  )
+  files.delete(undefined)
+  return files.size > 0 && [...files].every((file) => !changed.includes(file!))
+}
 
 export const checkPids = (home: string) => join(home, 'lander-checks')
 export const sweepChecks = async (home: string) => {
@@ -969,10 +982,13 @@ export function createLander(
               const failed = results.findIndex((result) => result.failure !== undefined)
               if (failed !== -1) {
                 const { failure: output, load } = results[failed]
+                const changedFiles = lines(await git(path, 'diff', '--name-only', base, 'HEAD'))
                 return await fail(
                   `check failed twice: ${commands[failed]}`,
                   `${output}\n\n${load!.line}\n${load!.top}`,
-                  'Fix it at its cause (a flaky test too: fix or delete it), verify and submit again.',
+                  untouchedFailures(output!, changedFiles)
+                    ? "Failed only in test files this change doesn't touch: likely load. Wait until the machine load drops, then submit once more (memory load-flake-resubmit)."
+                    : 'Fix it at its cause (a flaky test too: fix or delete it), verify and submit again.',
                   load!.line,
                 )
               }

@@ -12,6 +12,7 @@
     "deps": "node scripts/deps.ts",
     "weigh": "node scripts/weigh.ts",
     "test": "MIMALLOC_ALLOW_THP=0 MIMALLOC_PURGE_DELAY=0 node scripts/test.ts fast",
+    "test:slow": "MIMALLOC_ALLOW_THP=0 MIMALLOC_PURGE_DELAY=0 node scripts/test.ts fast --reporter=default --reporter=./scripts/slow-reporter.ts",
     "test:e2e": "MIMALLOC_ALLOW_THP=0 MIMALLOC_PURGE_DELAY=0 node scripts/test.ts e2e",
     "test:affected": "MIMALLOC_ALLOW_THP=0 MIMALLOC_PURGE_DELAY=0 node scripts/test.ts affected",
     "setup:machine": "node scripts/setup-machine.ts",
