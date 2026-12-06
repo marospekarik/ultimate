@@ -9,6 +9,7 @@ import { context, prepareHarness } from '../../../../server/harness.ts'
 import { Metadata } from '../../../../server/metadata.ts'
 import workspaceExtension from '../../server.ts'
 import { workspaces } from '../../workspaces.ts'
+import type { WorkspaceService } from '../../api.ts'
 import { git } from '../../../../lib/git.ts'
 import { ignoring, isNoProcess } from '../../../../lib/errors.shared.ts'
 import { groupTarget } from '../../../../lib/process-group.ts'
@@ -228,3 +229,24 @@ exec /usr/bin/git "$@"
     }
   },
 )
+
+it('keeps the serialize contract the personal sync extension calls through WorkspacesApi', async () => {
+  const service = await reopen(await repository(), [])
+  const serialize: WorkspaceService['serialize'] = service.serialize
+  const order: string[] = []
+  let release!: () => void
+  const first = serialize('/source', async () => {
+    order.push('first start')
+    await new Promise<void>((resolve) => (release = resolve))
+    order.push('first end')
+    return 1
+  })
+  const second = serialize('/source', async () => {
+    order.push('second')
+    return 2
+  })
+  await until(() => order.length === 1)
+  release()
+  expect([await first, await second]).toEqual([1, 2])
+  expect(order).toEqual(['first start', 'first end', 'second'])
+})
