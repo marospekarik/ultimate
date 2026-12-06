@@ -2,7 +2,12 @@
 import type { Tx } from '@earendil-works/pi-durable'
 import { defineApi } from '../../shared/extension-api.ts'
 import type { EventRecord, EventToken } from '../../shared/events.ts'
-import type { Automation, AutomationListItem, CreateArgs } from './types.shared.ts'
+import type {
+  Automation,
+  AutomationListItem,
+  AutomationSummary,
+  CreateArgs,
+} from './types.shared.ts'
 export type AutomationsService = {
   /** Create an automation as the tool's create does; `subscribers` stand in for a caller. Commits. */
   create(args: CreateArgs): Promise<Automation>
@@ -14,6 +19,8 @@ export type AutomationsService = {
   pause(id: string): Promise<AutomationListItem>
   /** Fire a schedule, event or condition now, or relaunch a script. Commits. */
   run(id: string): Promise<AutomationListItem>
+  /** Every automation as one plain line each, without prompts, script text, secrets or run answers: for read-only audits. */
+  overview(): Promise<AutomationSummary[]>
   /** The record, including whether its script process is alive. */
   status(id: string): Promise<AutomationListItem>
   /**

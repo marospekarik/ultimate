@@ -61,6 +61,7 @@ import type { EntriesOptions, HistoryRead, SearchOptions } from './chapters.ts'
 import { BackgroundGroups, PendingWork } from '../coding-tools/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { MessagesApi } from '../messages/api.ts'
+import { AutomationsApi } from '../automations/api.ts'
 import type { ResponseReceipt } from '../conversations/summary.ts'
 import type { SummaryModel } from '../conversations/summary-model.ts'
 import { Summarized } from './refs.ts'
@@ -231,6 +232,7 @@ function localReads(host: ExtensionHost, context: Context) {
       const snapshot = await host.harness().snapshot(token, id(conversation), context)
       return snapshot ?? token.definition.initial()
     },
+    automations: () => host.need(AutomationsApi).overview(),
   } satisfies Record<Read, (args: unknown[]) => unknown>
 }
 
@@ -353,6 +355,12 @@ function helpers(host: ExtensionHost): Helper[] {
       name: 'models',
       summary: '() — model metadata',
       execute: () => host.models(),
+    },
+    {
+      name: 'automations',
+      summary:
+        '(options?) — automations: id, name, trigger, enabled, done, subscribers, prompt, fires, script state and last error; no scripts or secrets',
+      execute: read('automations', 0),
     },
     {
       name: 'agents',

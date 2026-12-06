@@ -33,6 +33,7 @@ const READS: Record<string, (args: unknown[]) => string> = {
   'ultimate.search': ([text]) => `Searched history for “${str(text).slice(0, 40)}”`,
   'ultimate.taskGraph': () => 'Looked up the task graph',
   'ultimate.models': () => 'Listed the models',
+  'ultimate.automations': () => 'Listed the automations',
   'ultimate.agents': () => 'Listed the agent definitions',
   'ultimate.doc': ([kind, id]) =>
     `Read the ${str(kind)} doc${id === undefined ? '' : ` of #${str(id)}`}`,

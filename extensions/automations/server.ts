@@ -865,6 +865,23 @@ export default function automations(host: ExtensionHost) {
     pause: async (id) => (await api.operate({ action: 'pause', id }), api.status(id)),
     run: async (id) => (await api.operate({ action: 'run', id }), api.status(id)),
     status: api.status,
+    overview: async () =>
+      Object.values(
+        (await host.harness().snapshot(Automations, BACKGROUND_CONTEXT))?.automations ?? {},
+      ).map((a) => ({
+        id: a.id,
+        name: a.name,
+        trigger: describeTrigger(a),
+        enabled: a.enabled,
+        done: a.script?.state === 'done',
+        subscribers: [...a.subscribers],
+        prompt: Boolean(a.prompt),
+        fires: a.fires,
+        lastFireAt: a.lastFireAt,
+        scope: a.scope,
+        scriptState: a.script?.state,
+        lastError: a.script?.error,
+      })),
     read: async (tx, id) => {
       const a = (await tx.doc(Automations)).automations[id]
       return a && json(a)
