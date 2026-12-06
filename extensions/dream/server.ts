@@ -48,9 +48,11 @@ import {
   openConversations,
   openQuestions,
   SeedState,
+  uncarried,
   unmentioned,
   writeSeed,
 } from './seed.ts'
+import type { Automation } from '../automations/types.shared.ts'
 import { BuiltInDoc, builtInOf, DREAM_ASK, ensureAutomation, fired, PauseDoc } from './built-ins.ts'
 
 export { Next }
@@ -541,6 +543,12 @@ export const actions = {
   }),
   prepare: implementAction(PrepareAction, async (args, { host }) => {
     const ultimate = await ultimateOf(host)
+    const automations = (await host.invoke(
+      'automations',
+      'list',
+      null,
+      new AbortController().signal,
+    )) as Automation[]
     const prepared = await host.harness().commit(async (tx) => {
       const doc = await tx.doc(Next, ROOT_CONVERSATION_ID)
       if (doc.sleep && !['asleep', 'failed'].includes(doc.sleep.phase))
@@ -553,6 +561,7 @@ export const actions = {
         await openQuestions(tx),
         ultimate.id,
       )
+      const stranded = await uncarried(tx, automations)
       await ultimate.admit(tx, {
         type: 'write',
         requestId: `dream.prepared:${doc.prepared.at}`,
@@ -566,13 +575,13 @@ export const actions = {
                 doc.armed
                   ? `You prepared Chapter ${doc.prepared.chapter}; the user pressed Dream and fall asleep, so dream falls asleep into it by itself once nothing runs. Start nothing now, and never call asleep yourself.`
                   : `You prepared Chapter ${doc.prepared.chapter}; the Fall asleep card above shows it to the user, who taps Fall asleep. Never call asleep yourself.`
-              }${missing.length ? ` The handoff does not name this open work: ${missing.join('; ')}. Say in it what each needs, or conclude it, then prepare again.` : ''}`,
+              }${missing.length ? ` The handoff does not name this open work: ${missing.join('; ')}. Say in it what each needs, or conclude it, then prepare again.` : ''}${stranded.length ? ` These automations do not carry over by themselves, so the new chapter only gets a to-do to recreate each: ${stranded.join('; ')}. Give one a prompt or an @name subscriber now if it should carry, or say in the handoff what it is for.` : ''}`,
               timestamp: Date.now(),
             },
           ],
         },
       })
-      return { ...detachOverlay(doc.prepared), unmentioned: missing }
+      return { ...detachOverlay(doc.prepared), unmentioned: missing, uncarried: stranded }
     }, context)
     host.harness().resume()
     return prepared
@@ -627,8 +636,8 @@ export default function dream(host: ExtensionHost) {
   host.implement(Hold, {
     held: async (tx, id) => {
       const next = await tx.doc(Next, ROOT_CONVERSATION_ID)
-      const dreamedPreparedOrAsking = !!next.dream || !!next.prepared || !!next.ask
-      return dreamedPreparedOrAsking && !!(await builtInOf(tx, id))
+      const awaitingSleep = (!!next.dream && !next.dream.dismissed) || !!next.prepared
+      return (awaitingSleep || !!next.ask) && !!(await builtInOf(tx, id))
     },
   })
   host.implement(DreamApi, {

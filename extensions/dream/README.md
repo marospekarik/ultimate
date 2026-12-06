@@ -57,9 +57,10 @@ conversation but @ultimate's is busy, `{ until }` until then: in 2 h, tomorrow 9
 goal, as DREAM.md says; its `dream.requested` entry then says so (`agent`). A dream branch marked as the dream closes
 the ask too.
 
-A chapter asks once: while an ask is open, and after a dream branch was marked or a chapter prepared
-(`dream.next.dream` or `prepared`), dream holds both through the `automations.hold` extension point, so a crossing
-neither wakes @ultimate nor opens an ask. A skipped ask opens again at the next fire. The Dream button still starts
+While an ask is open, and after a dream branch was marked or a chapter prepared (`dream.next.dream` or `prepared`),
+dream holds both through the `automations.hold` extension point, so a crossing neither wakes @ultimate nor opens an
+ask. The hold lasts until the user falls asleep or chooses to stay in this chapter (`dismissed`); after that the next
+fire asks again. A skipped ask opens again at the next fire. The Dream button still starts
 one; the next chapter starts with an empty `dream.next`.
 
 A fire's own input wakes @ultimate; reactor `dream/requested` opens the ask (unless one is already open) and adds a
@@ -96,7 +97,10 @@ root's memories (slug collisions keep the newest `updated`; a lost `about-*` mem
 questions (each with the conversation that asked it), the open conversations (`open`: listed, not concluded and not
 owned, and not a root, a standing agent or a watcher or automation run), and enabled automations and scripts, with
 counts. `prepare` reads the same open conversations and questions and answers with `unmentioned`, those whose `#id`
-its handoff does not name; the `dream.prepared` card's model text names them too. The built-in dream automations are not among them: the
+its handoff does not name, and with `uncarried`, the enabled automations the seed will not recreate by itself (a
+trigger that wakes only conversation ids or watches one, a script that is not a project manifest), each with its id,
+name and when it fires; the `dream.prepared` card's model text names both. A goal's own reminder (key
+`goal.reminder:<goal>`) is not carried: the goal stays in its chapter. The built-in dream automations are not among them: the
 seed says only whether each was enabled, and the new chapter makes its own. Conversation docs are read through the
 host's exported tokens; both trigger kinds are read through the single automations list action. Enabled schedule
 records keep name, optional prompt, schedule and run profile, but no subscribers: conversation ids do not survive a

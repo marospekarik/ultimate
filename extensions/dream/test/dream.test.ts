@@ -367,7 +367,7 @@ it('keeps the open ask when a second fire passed the hold before the first one o
   expect(await f.requests()).toEqual([{ requestId: `dream.asked:${id}:1`, type: 'write' }])
 })
 
-it('dreams once per chapter: neither built-in fires after a dream ran in it', async () => {
+it('holds both built-ins after a dream ran in this chapter, until the user sleeps or stays', async () => {
   const f = await fixture()
   const id = (await f.own())!
   const pause = (await f.ownPause())!
@@ -384,6 +384,23 @@ it('dreams once per chapter: neither built-in fires after a dream ran in it', as
   expect(await f.record(id)).toMatchObject({ fires: 0, condition: { armed: false } })
   expect(await f.requests()).toEqual([])
   expect(await f.harness.commit((tx) => f.host.need(Hold).held(tx, pause), context)).toBe(true)
+})
+
+it('asks again after the user chose to stay in the chapter a dream ran in', async () => {
+  const f = await fixture()
+  const id = (await f.own())!
+  f.host.harness().resume()
+  await f.harness.commit(async (tx) => {
+    const doc = await tx.doc(Next, ROOT_CONVERSATION_ID)
+    doc.dream = { branch: 9 as ConversationId, requested: 1 as EntryId, at: Date.now() }
+  }, context)
+  await actions.dismiss(null, f.call)
+  await f.usage(71)
+  await until(async () => (await f.record(id)).condition?.value === 71)
+  await f.settle()
+  expect(await f.record(id)).toMatchObject({ fires: 1 })
+  await until(async () => (await f.requests()).length === 1)
+  expect(await f.requests()).toEqual([{ requestId: `dream.asked:${id}:1`, type: 'write' }])
 })
 
 it("asks @ultimate to dream on the user's Dream, prepares the next chapter, and replaces it", async () => {
@@ -431,8 +448,30 @@ it("asks @ultimate to dream on the user's Dream, prepares the next chapter, and 
   expect(await f.lastAsk()).toContain(
     'The handoff does not name this open work: #41 Side chat. Say in it what each needs',
   )
-  const { unmentioned: _, ...stored } = second
+  const { unmentioned: _, uncarried: __, ...stored } = second
   expect((await f.harness.snapshot(Next, ROOT_CONVERSATION_ID, context))?.prepared).toEqual(stored)
+})
+
+it('names the automations the next chapter will not recreate by itself when preparing it', async () => {
+  const f = await fixture()
+  const signal = new AbortController().signal
+  const create = (args: JsonValue) => f.host.invoke('automations', 'create', args, signal)
+  const reminder = (await create({
+    name: 'Check the deploy',
+    schedule: 'at 2099-01-02T15:00:00Z',
+    subscribers: [f.ultimate],
+  })) as { id: string }
+  await create({ name: 'Standup', schedule: 'every 1d', subscribers: ['@ultimate'] })
+  await create({ name: 'Read the queue', schedule: 'every 1d', prompt: 'Read it.' })
+  const prepared = await actions.prepare(
+    { chapter: 'fresh-roots', learned: ['One.', 'Two.', 'Three.'], handoff: 'Open: nothing.' },
+    f.call,
+  )
+  const named = `${reminder.id} Check the deploy (at 2099-01-02T15:00:00.000Z; wakes conversation ids only)`
+  expect(prepared.uncarried).toEqual([named])
+  expect(await f.lastAsk()).toContain(
+    `These automations do not carry over by themselves, so the new chapter only gets a to-do to recreate each: ${named}.`,
+  )
 })
 
 it("marks the branch a dream request's turn started as the dream, and asks @ultimate to prepare on Fall asleep", async () => {
