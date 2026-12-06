@@ -16,7 +16,7 @@ function FollowNativeApp() {
 }
 
 export default defineWebExtension({
-  slots: { 'titlebar.right': [FollowNativeApp] },
+  slots: { overlay: [FollowNativeApp] },
   commands: [
     {
       id: 'theme.toggle',

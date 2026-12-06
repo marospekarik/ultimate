@@ -24,8 +24,8 @@ vi.hoisted(() => {
 import { getState } from '@/sdk/solid'
 import theme from '../../web.solid.tsx'
 
-it("follows the native app's system colour scheme, at load and when it changes", async () => {
-  const [Follow] = theme.slots!['titlebar.right'] as [() => null]
+it("follows the native app's system colour scheme from the overlay slot, which a phone mounts", async () => {
+  const [Follow] = theme.slots!.overlay as [() => null]
   expect(getState().ui.theme).toBe('dark')
   renderSolid(() => <Follow />)
   await vi.waitFor(() => expect(getState().ui.theme).toBe('light'))
