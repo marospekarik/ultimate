@@ -284,7 +284,7 @@ export default function models(host: ExtensionHost) {
     tasks: backup.tasks,
     hooks: [
       hook(GenerationTask, {
-        // Pi upstream: @earendil-works/pi-durable@1.7.0 — patched transactional beforeInput hook.
+        // Pi upstream: @earendil-works/pi-durable@1.8.0 — patched transactional beforeInput hook.
         prepareInput: async ({ conversationId }, ctx) => {
           const agent = await host.harness().snapshot(AgentDoc, conversationId, ctx)
           await checkLogin(host, conversationId, agent?.model, loginChecks)

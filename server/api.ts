@@ -989,7 +989,7 @@ export async function createApi(
                   type: 'input',
                   content,
                   whenBusy: data.whenBusy,
-                  // Pi upstream: @earendil-works/pi-durable@1.7.0 — patched to let a `pi.user` input entry carry data.
+                  // Pi upstream: @earendil-works/pi-durable@1.8.0 — patched to let a `pi.user` input entry carry data.
                   ...(person
                     ? {
                         entry: {
@@ -1027,6 +1027,8 @@ export async function createApi(
               break
             }
             case 'abort': {
+              if ((await harness.snapshot(Metadata, conversation.id, context))?.external)
+                throw new HttpError(409, 'Stop Antigravity with its own Stop button or Esc')
               abortUntilIdle: for (;;) {
                 const ownTasksPreservingQueuedInputs = (
                   await harness.inspect(context)
