@@ -82,3 +82,31 @@ it('refuses a command ending in &, and passes & inside a command or with backgro
   expect(refused('pnpm dev', { background: true })).toBeUndefined()
   expect(refused('pnpm dev &', { background: true })).toContain('leave out the trailing `&`')
 })
+
+it('refuses a search over the whole disk or the home folder, and passes a named folder', () => {
+  for (const command of [
+    'find //',
+    'find / -name x',
+    'find ~',
+    'find $HOME -name x',
+    'find "${HOME}/" -type f',
+    'find /home',
+    `find ${home}`,
+    'ls -R /',
+    'ls -laR ~',
+    'du -a /',
+    'grep -r foo ~',
+    'rg foo $HOME',
+  ])
+    expect(refused(command)).toContain('walks the whole disk')
+  for (const command of [
+    'find . -name x',
+    'find ~/Projects/ultimate -name x',
+    'find /usr -name x',
+    'ls -R extensions',
+    'ls ~',
+    'du -sh .',
+    'grep -r foo ~/Projects/ultimate',
+  ])
+    expect(refused(command)).toBeUndefined()
+})
