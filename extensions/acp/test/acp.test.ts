@@ -183,7 +183,6 @@ it('settles a concluded prompt before its reconnect finishes preparing the workt
       open = opener
     },
     react: () => undefined,
-    emit: async () => {},
     notice: vi.fn<(message: string) => void>(),
     harness: () => ({ commit: async (runTx: (tx: Tx) => Promise<unknown>) => runTx(tx) }),
   })
@@ -223,7 +222,6 @@ it('ends the turn task a reloaded client finds in the saved session, so the row 
       open = opener
     },
     react: () => undefined,
-    emit: async () => {},
     notice: vi.fn<(message: string) => void>(),
     harness: () => ({ commit: async (runTx: (tx: Tx) => Promise<unknown>) => runTx(tx) }),
   })

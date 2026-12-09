@@ -2,8 +2,6 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { defineApi } from '../../shared/extension-api.ts'
 
-export { TurnEnded } from './refs.ts'
-
 export type AcpStart = {
   cwd: string
   caller: ConversationId

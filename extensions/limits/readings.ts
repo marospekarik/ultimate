@@ -40,32 +40,6 @@ export function claudeReading(
     : undefined
 }
 
-export function antigravityReading(body: unknown, at: number): Reading | undefined {
-  const data = isObject(body) && isObject(body.command) ? body.command.data : undefined
-  const groups = isObject(data) && Array.isArray(data.groups) ? data.groups : []
-  const windows: Window[] = []
-  for (const group of groups) {
-    if (!isObject(group) || typeof group.name !== 'string' || !Array.isArray(group.buckets))
-      continue
-    for (const bucket of group.buckets) {
-      if (!isObject(bucket)) continue
-      const remaining = number(bucket.remaining_fraction)
-      if (remaining === undefined) continue
-      const used = (1 - remaining) * 100
-      const length =
-        bucket.window === 'weekly' ? 'seven_day' : bucket.window === '5h' ? 'five_hour' : 'window'
-      const reset = typeof bucket.reset_time === 'string' ? Date.parse(bucket.reset_time) : NaN
-      windows.push({
-        name: `${length}:${group.name}`,
-        used,
-        ...(Number.isNaN(reset) ? {} : { resetsAt: reset }),
-        ...(used >= 100 ? { limited: true as const } : {}),
-      })
-    }
-  }
-  return windows.length ? { at, windows } : undefined
-}
-
 const windowName = (length: number | undefined) => {
   if (length === undefined) return 'window'
   if (length === 7 * 86400) return 'seven_day'

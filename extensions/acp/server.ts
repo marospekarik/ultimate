@@ -33,7 +33,6 @@ import {
   PermitAction,
   PromptAction,
   StartAction,
-  TurnEnded,
 } from './refs.ts'
 import type { AcpSession, PermissionAsk } from './refs.ts'
 import { connectRpc, RpcError } from './rpc.ts'
@@ -59,7 +58,7 @@ const composerOnly =
   'Antigravity composer controls are for people. Agents use the antigravity tool.'
 const setup = 'Install the Antigravity CLI and run `agy` once to log in.'
 
-const TurnEnd = defineSignal({ name: 'acp.turn-ended', version: 1, schema: lit(true) })
+const TurnEnded = defineSignal({ name: 'acp.turn-ended', version: 1, schema: lit(true) })
 const Anchor = defineTask<null, { phase: 'done' }, null>({
   name: 'acp.anchor',
   version: 1,
@@ -86,7 +85,7 @@ const ActiveTurn = defineTask<null, { phase: 'wait' }, null>({
             ? { status: 'terminal', outcome: { status: 'completed', result: null } }
             : {
                 status: 'sleeping',
-                signals: [TurnEnd.key('end')],
+                signals: [TurnEnded.key('end')],
                 checkpoint: { phase: 'wait' },
               },
         ctx,
@@ -144,8 +143,7 @@ export function makeClient(host: ExtensionHost) {
     const task = session.turnTask
     if (task === undefined) return
     delete session.turnTask
-    await tx.signal(task, TurnEnd, 'end', true)
-    if (session.status === 'running') await host.emit(tx, TurnEnded, { conversation: id })
+    await tx.signal(task, TurnEnded, 'end', true)
   }
   const edit = (id: ConversationId, change: (session: Partial<AcpSession>) => void) =>
     commit(async (tx) => change(await tx.doc(Session, id)))

@@ -2,11 +2,6 @@
 import type { ConversationId, JsonObject, TaskId } from '@earendil-works/pi-durable'
 import { actionRef, docRef } from '../../shared/extension-api.ts'
 
-import { defineEvent } from '../../shared/events.ts'
-
-/** An Antigravity turn ended, in the commit that ends it. */
-export const TurnEnded = defineEvent<{ conversation: ConversationId }>('acp.turn-ended')
-
 /** A select option Antigravity offers, such as its model or mode. */
 export type ConfigOption = {
   id: string

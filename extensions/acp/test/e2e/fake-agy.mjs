@@ -5,20 +5,6 @@ import { writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { connectRpc } from '../../rpc.ts'
 
-if (process.argv[2] === 'usage') {
-  console.log(
-    JSON.stringify({
-      command: {
-        data: {
-          groups: [
-            { name: 'Gemini Models', buckets: [{ window: 'weekly', remaining_fraction: 1 }] },
-          ],
-        },
-      },
-    }),
-  )
-  process.exit(0)
-}
 const skip = process.argv.includes('--dangerously-skip-permissions')
 assert.deepEqual(process.argv.slice(2), skip ? ['acp', '--dangerously-skip-permissions'] : ['acp'])
 const sessionId = 'fake-session'
