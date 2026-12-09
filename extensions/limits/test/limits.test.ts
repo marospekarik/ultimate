@@ -12,8 +12,15 @@ import {
 import type { Extension } from '@earendil-works/pi-durable'
 import { afterEach, expect, it, vi } from 'vitest'
 import { until } from '../../../test/helpers.ts'
-import { claudeReading, codexReading } from '../readings.ts'
-import limits, { apply, CODEX_EVERY, codexDue, docs, fetchCodex } from '../server.ts'
+import { antigravityReading, claudeReading, codexReading } from '../readings.ts'
+import limits, {
+  apply,
+  CODEX_EVERY,
+  codexDue,
+  docs,
+  fetchAntigravity,
+  fetchCodex,
+} from '../server.ts'
 import type { LimitsState } from '../refs.ts'
 
 const now = Date.parse('2026-11-29T12:00:00Z')
@@ -114,6 +121,8 @@ async function launch(storage = new MemoryStorage(), codex = false, seed?: Limit
   const host = {
     harness: () => harness,
     onOpen: (opener: () => Promise<void>) => void openers.push(opener),
+    react: () => {},
+    want: () => undefined,
     modelRuntime: {
       getProviderAuthStatus: () => ({ configured: codex }),
       isUsingOAuth: () => codex,
@@ -172,4 +181,59 @@ it("a Claude Code answer in any conversation updates conversation 1's reading", 
     49, 100,
   ])
   expect(await harness.snapshot(docs[0], child.id, context)).toBeUndefined()
+})
+
+const agyUsage = {
+  status: 'SUCCESS',
+  command: {
+    name: 'usage',
+    data: {
+      groups: [
+        {
+          name: 'Gemini Models',
+          buckets: [
+            {
+              id: 'gemini-weekly',
+              window: 'weekly',
+              remaining_fraction: 0.9899,
+              reset_time: '2026-12-16T09:01:21Z',
+            },
+            {
+              id: 'gemini-5h',
+              window: '5h',
+              remaining_fraction: 0.05,
+              reset_time: '2026-12-09T14:01:21Z',
+            },
+          ],
+        },
+        {
+          name: 'Claude and GPT models',
+          buckets: [{ id: '3p-weekly', window: 'weekly', remaining_fraction: 1 }],
+        },
+      ],
+    },
+  },
+}
+
+it('reads agy usage into one window per group and length', () => {
+  const reading = antigravityReading(agyUsage, now)!
+  expect(reading.windows.map((window) => [window.name, Math.round(window.used)])).toEqual([
+    ['seven_day:Gemini Models', 1],
+    ['five_hour:Gemini Models', 95],
+    ['seven_day:Claude and GPT models', 0],
+  ])
+  expect(reading.windows[0].resetsAt).toBe(Date.parse('2026-12-16T09:01:21Z'))
+  expect(reading.windows[2].resetsAt).toBeUndefined()
+  expect(antigravityReading({}, now)).toBeUndefined()
+})
+
+it('shows no Antigravity reading when agy is missing, and notes a failed read', async () => {
+  vi.stubEnv('ULTIMATE_AGY_COMMAND', '/nonexistent/agy')
+  try {
+    expect(await fetchAntigravity(now)).toBeUndefined()
+    vi.stubEnv('ULTIMATE_AGY_COMMAND', 'false')
+    expect(await fetchAntigravity(now)).toBe('request failed')
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })
