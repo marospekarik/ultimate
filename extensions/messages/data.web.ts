@@ -65,7 +65,7 @@ export function conversationState(
   if (conversation.parked) return 'paused'
   const userActionTakesPriority =
     kind === 'primary'
-      ? waitingOnUser(log) > 0
+      ? log.messages.some(openQuestion)
       : kind === 'other' && messagesFrom(log.messages, id).some(openQuestion)
   if (userActionTakesPriority) return 'waits'
   const wait = conversationWait(conversation, log, automations)
