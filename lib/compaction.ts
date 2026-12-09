@@ -19,7 +19,7 @@ export async function admitCompaction(
   instructions?: string,
 ) {
   if (await compacting(tx, id)) throw new Error(`#${id} is already compacting`)
-  // Pi upstream: @earendil-works/pi-durable@1.8.0 src/harness/compaction.ts — inline unexported createCompaction for atomic admission.
+  // Pi upstream: @earendil-works/pi-durable@1.9.0 src/harness/compaction.ts — inline unexported createCompaction for atomic admission.
   const created = await tx.createTask(
     CompactionTask,
     { reason: 'manual', instructions, source } as CompactionInput,

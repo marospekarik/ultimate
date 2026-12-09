@@ -375,7 +375,7 @@ export default function messages(host: ExtensionHost) {
     tasks: [delivery(host), route(host), tellTask(), EndRun],
     hooks: [
       hook(GenerationTask, {
-        // Pi upstream: @earendil-works/pi-durable@1.8.0 — patched transactional beforeInput hook.
+        // Pi upstream: @earendil-works/pi-durable@1.9.0 — patched transactional beforeInput hook.
         beforeInput: (_input, api, ctx) =>
           openQuestionsNote(host, api.tx, api.conversationId, Date.now(), ctx),
         onYield: async (_answer, api, ctx) => {
