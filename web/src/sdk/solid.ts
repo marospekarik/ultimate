@@ -47,6 +47,7 @@ export {
   useConversation,
   useConversationId,
   useConversations,
+  useConversationsById,
   useConversationSummary,
   useDialog,
   useDoc,

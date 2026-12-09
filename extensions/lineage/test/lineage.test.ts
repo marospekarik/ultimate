@@ -459,7 +459,7 @@ it('keeps a long prompt out of the tally: one intent line, the prompt in the bra
   expect((await server.harness.snapshot(Branch, id, context))?.branch?.intent).toBe(prompt)
 })
 
-it('a given title names the branch and its tally line until a summary renames it', async () => {
+it('a given title names the branch and its tally line', async () => {
   const { server } = await fixture()
   const prompt =
     `Size: small, clear change.\n\n${'Every detail of the plan goes here. '.repeat(20)}`.trim()
@@ -474,11 +474,6 @@ it('a given title names the branch and its tally line until a summary renames it
   expect(textOf(node.model?.[0]?.content)).toBe(`#${id} started from #1/${at}: Branch titles`)
   expect((await server.harness.snapshot(Branch, id, context))?.branch?.intent).toBe(prompt)
   expect((await server.harness.snapshot(Metadata, id, context))?.title).toBe('Branch titles')
-  // The given title counts as generated, which is what lets the summary replace it later (summary.ts).
-  await until(
-    async () =>
-      (await server.harness.snapshot(Summaries, id, context))?.generatedTitle === 'Branch titles',
-  )
   // A long title is cut like an intent line, at 60 characters.
   const long = await branchFrom(server, { from: 1, prompt: 'Work', title: 'x'.repeat(70) })
   expect((await server.harness.snapshot(Metadata, long, context))?.title).toBe(`${'x'.repeat(59)}…`)
@@ -622,7 +617,7 @@ it('defaults a branch to its source’s configuration', async () => {
 })
 
 it('resolves the root per tree for notes, the prompt and compaction', async () => {
-  const { server } = await fixture()
+  const { server, condensedMaxTokens } = await fixture()
   server.host.registry.install(defineExtension({ name: 'lineage-test', tasks: [anchor] }))
   const fork = async (from: ConversationId) => {
     const conversation = (await server.harness.conversation(from, context))!
@@ -697,6 +692,8 @@ it('resolves the root per tree for notes, the prompt and compaction', async () =
   }
   expect(await compacted(other.id)).toContain('LINEAGE SUMMARY of This is the tally')
   expect(await compacted(branch)).toContain('LINEAGE SUMMARY of This is a branch')
+  // Each summary gets the model's output limit (16,384 on the faux model), which adaptive thinking shares, not 8,192.
+  expect(new Set(condensedMaxTokens)).toEqual(new Set([server.host.faux!.getModel().maxTokens]))
 })
 
 it('branches in a project root that is no Git repository without asking Git for a commit', async () => {

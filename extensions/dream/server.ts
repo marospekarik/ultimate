@@ -70,7 +70,9 @@ export async function requestOf(tx: Tx, ultimate: ConversationId, call: EntryId)
     if (entry.kind === 'dream.requested') return entry.id
     const message = entry.model?.at(-1)
     const previousTurnFinished =
-      entry.id !== call && message?.role === 'assistant' && message.stopReason !== 'toolUse'
+      entry.id !== call &&
+      message?.role === 'assistant' &&
+      !['toolUse', 'error', 'aborted'].includes(message.stopReason)
     if (previousTurnFinished) return undefined
   }
   return undefined

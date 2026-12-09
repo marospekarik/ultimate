@@ -20,6 +20,8 @@ export function answeredMessages(messages: Message[], conversation: Conversation
 
 export const emptyMessages: MessagesData = { messages: [], next: 1 }
 
+type MessageLog = Pick<MessagesData, 'messages'>
+
 export const waitingOnUser = (log: MessagesData) => log.messages.filter(openQuestion).length
 
 export type ConversationState =
@@ -41,7 +43,7 @@ type Conversation = {
 
 export function conversationWait(
   conversation: Conversation,
-  log: MessagesData,
+  log: MessageLog,
   automations?: WaitFacts['automations'],
 ) {
   return waitsOn(conversation.id, {
@@ -56,7 +58,7 @@ export function conversationWait(
 
 export function conversationState(
   conversation: Conversation,
-  log: MessagesData,
+  log: MessageLog,
   automations?: WaitFacts['automations'],
 ): ConversationState {
   const { id, kind, runState } = conversation
