@@ -171,18 +171,27 @@ function seconds(duration: string) {
 const diskSearchAdvice =
   "This machine is shared: a search over the whole disk once ran nine minutes at load 23-25 and failed other conversations' tests. Search your checkout, or give a narrow path and a `timeout`."
 
-function diskSearchRefusal(name: string, args: readonly string[]) {
+const recursiveFlag = /^-[a-zA-Z]*[rR]|^--recursive/
+
+function wholeDisk(arg: string, homes: readonly string[]) {
+  const path = resolve(arg.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, homes[0] ?? '/'))
+  return /^\/+$/.test(arg) || path === '/' || path === '/home' || homes.includes(path)
+}
+
+function diskSearchRefusal(name: string, args: readonly string[], homes: readonly string[]) {
   if (name === 'locate' && !args.some((arg) => probes.has(arg)))
     return `\`locate\` searches the whole disk and has no path limit. ${diskSearchAdvice}`
   const searchesRoot =
     name === 'find'
       ? args.slice(0, args.findIndex((arg) => /^[-!(]/.test(arg)) + 1 || undefined)
       : name === 'rg' ||
-          (name === 'grep' && args.some((arg) => /^-[a-zA-Z]*[rR]|^--recursive/.test(arg)))
+          (name === 'grep' && args.some((arg) => recursiveFlag.test(arg))) ||
+          (name === 'ls' && args.some((arg) => /^-[a-zA-Z]*R|^--recursive/.test(arg))) ||
+          name === 'du'
         ? args
         : []
-  return searchesRoot.some((arg) => /^\/+$/.test(arg))
-    ? `\`${name}\` with \`/\` as the search path walks the whole disk. ${diskSearchAdvice}`
+  return searchesRoot.some((arg) => !arg.startsWith('-') && wholeDisk(arg, homes))
+    ? `\`${name}\` with \`/\`, \`/home\` or the home folder as the search path walks the whole disk. ${diskSearchAdvice}`
     : undefined
 }
 
@@ -198,7 +207,7 @@ function commandRefusal(
     (name === 'fuser' && args.includes('-k'))
   )
     return `\`${name}\` stops processes by name or port, which hits other conversations' servers or Ultimate itself. Stop a process you started with \`background: true\` by its process group: \`kill -- -<pgid>\`, with the pgid from that call's result (\`Started in the background as process group <pgid>\`); leave processes you did not start alone.`
-  const rootSearch = diskSearchRefusal(name, args)
+  const rootSearch = diskSearchRefusal(name, args, homes)
   if (rootSearch) return rootSearch
   if (httpClients.has(name) && /^\/api\/restart\/?$/.test(onlyRequestUrl(args)?.pathname ?? ''))
     return 'Restarting the host through `/api/restart` skips the checks the `restart` tool makes. Call the `restart` tool instead, after the change has landed in the running clone.'
