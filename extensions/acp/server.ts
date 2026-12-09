@@ -145,7 +145,7 @@ export function makeClient(host: ExtensionHost) {
     if (task === undefined) return
     delete session.turnTask
     await tx.signal(task, TurnEnd, 'end', true)
-    await host.emit(tx, TurnEnded, { conversation: id })
+    if (session.status === 'running') await host.emit(tx, TurnEnded, { conversation: id })
   }
   const edit = (id: ConversationId, change: (session: Partial<AcpSession>) => void) =>
     commit(async (tx) => change(await tx.doc(Session, id)))
