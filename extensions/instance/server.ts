@@ -115,7 +115,7 @@ async function seedPiAgent(from: string, to: string) {
 
 const withoutVendored = (source: string) => !['.git', 'node_modules'].includes(basename(source))
 
-export async function seedUserHome(from: string, to: string) {
+export async function seedUserHome(from: string, to: string, userExtensions?: string) {
   const source = join(from, '.ultimate')
   await mkdir(dirname(to), { recursive: true })
   const staging = await mkdtemp(`${to}.seed-`)
@@ -123,8 +123,9 @@ export async function seedUserHome(from: string, to: string) {
   try {
     await mkdir(target, { mode: 0o700 })
     for (const name of PRIVATE_CONFIG_COPIES) {
-      if (!(await lstat(join(source, name)).catch(ignoring(isMissing)))) continue
-      await cp(join(source, name), join(target, name), {
+      const origin = name === 'extensions' && userExtensions ? userExtensions : join(source, name)
+      if (!(await lstat(origin).catch(ignoring(isMissing)))) continue
+      await cp(origin, join(target, name), {
         recursive: true,
         dereference: true,
         errorOnExist: true,
@@ -547,7 +548,7 @@ async function start(
     | 'system'
     | 'want'
   >,
-  args: { home?: string; model?: string | null },
+  args: { home?: string; model?: string | null; userExtensions?: string },
   context: Context,
   prepare: (
     home: string,
@@ -581,6 +582,10 @@ async function start(
     starts.pending++
     reserved = true
     let home: string
+    if (args.userExtensions !== undefined && !isAbsolute(args.userExtensions))
+      throw new Error(
+        `userExtensions must be an absolute path, got ${JSON.stringify(args.userExtensions)}: "~" is not expanded, so build it from $HOME`,
+      )
     if (args.home) {
       await mkdir(resolvePath(args.home), { recursive: true })
       home = await realpath(resolvePath(args.home))
@@ -615,7 +620,8 @@ async function start(
     context.abortSignal?.throwIfAborted()
     const userHome = join(home, 'user')
     const reusedHomeAlreadyHasPrivateConfig = existsSync(userHome)
-    if (!reusedHomeAlreadyHasPrivateConfig) await seedUserHome(host.userHome, userHome)
+    if (!reusedHomeAlreadyHasPrivateConfig)
+      await seedUserHome(host.userHome, userHome, args.userExtensions)
     else
       for (const linked of ['.ultimate/extensions', '.pi'])
         if ((await lstat(join(userHome, linked)).catch(meansNone))?.isSymbolicLink())
@@ -848,13 +854,14 @@ export default function instanceExtension(
       defineTool({
         name: 'instance',
         description:
-          'Start, inspect logs, list or stop isolated standalone Ultimate test servers (maximum three). Defaults to the calling workspace; set subagent to preview an owned child worktree. model on start pins every agent to one provider/id, or null runs each on its own configured model; omitted, the instance.model setting applies.',
+          'Start, inspect logs, list or stop isolated standalone Ultimate test servers (maximum three). Defaults to the calling workspace; set subagent to preview an owned child worktree. model on start pins every agent to one provider/id, or null runs each on its own configured model; omitted, the instance.model setting applies. userExtensions on start is an absolute folder (such as a git worktree of ~/.ultimate/extensions) the preview copies as its user extensions instead of ~/.ultimate/extensions.',
         parameters: obj({
           action: strEnum(['start', 'stop', 'logs', 'list']),
           id: opt(str()),
           home: opt(str()),
           subagent: opt(int({ minimum: 1 })),
           model: opt(nullable(str({ pattern: '^[^/\\s]+/\\S+$' }))),
+          userExtensions: opt(str()),
         }),
         async execute(args, api, context) {
           try {

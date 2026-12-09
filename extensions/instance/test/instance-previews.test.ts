@@ -262,6 +262,19 @@ it("gives a preview a private copy of the user's linked extensions", async () =>
   expect(await readFile(join(copy, '.ultimate/extensions/shell/server.ts'), 'utf8')).toBe('edited')
 })
 
+it('seeds the preview extensions from the given folder, not the live ones', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ultimate-preview-userext-'))
+  homes.push(root)
+  const [worktree, user, copy] = ['worktree', 'user', 'preview'].map((name) => join(root, name))
+  await mkdir(join(worktree, 'shell'), { recursive: true })
+  await writeFile(join(worktree, 'shell/server.ts'), 'branch')
+  await mkdir(join(user, '.ultimate/extensions/shell'), { recursive: true })
+  await writeFile(join(user, '.ultimate/extensions/shell/server.ts'), 'live')
+  await seedUserHome(user, copy, worktree)
+  expect(await readFile(join(copy, '.ultimate/extensions/shell/server.ts'), 'utf8')).toBe('branch')
+  expect(await readFile(join(user, '.ultimate/extensions/shell/server.ts'), 'utf8')).toBe('live')
+})
+
 // Regression: a linked machine extension's node_modules and .git were dereferenced into the preview
 // staging directory in the tmpdir: 4.6 GB there on one machine, and ENOSPC.
 it("leaves a linked extension's node_modules and git history out of the preview copy", async () => {
