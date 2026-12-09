@@ -594,6 +594,7 @@ function DefinitionForm(props: {
             </p>
           </Show>
           <InstructionsEditor
+            agents={props.discovery.definitions.map((item) => item.name)}
             file={!creating() || !props.shown?.definition ? props.shown?.raw : undefined}
             onChange={(instructions) => set({ instructions })}
             value={draft.instructions}
