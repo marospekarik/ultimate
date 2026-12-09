@@ -11,6 +11,7 @@ import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
 import { store, uiState } from '../../../../web/src/sdk/client.ts'
 import type { FamiliesView } from '../../../models/refs.ts'
 import { DefinitionDialog } from '../../definitions.solid.tsx'
+import { InstructionsEditor } from '../../fields.solid.tsx'
 import { AgentsPanel } from '../../overview.solid.tsx'
 import type { Discovery, Shown } from '../../refs.ts'
 
@@ -270,4 +271,27 @@ it('shows a denied tool as unchecked and preserves the denial until it is rechec
   const rechecked = writes('saveDefinition')[1].args.frontmatter
   expect(rechecked.tools).toEqual(['read', 'bash'])
   expect(rechecked).not.toHaveProperty('denyTools')
+})
+
+it('colors agent names in the instructions preview, but not inside code blocks', async () => {
+  const sets = new Map<string, Range[]>()
+  vi.stubGlobal('Highlight', class extends Array<Range> {})
+  vi.stubGlobal('CSS', {
+    highlights: {
+      set: (name: string, list: Range[]) => sets.set(name, list),
+      delete: vi.fn<() => void>(),
+    },
+  })
+  const text = 'Ask @coordinator or worker, not workers.\n\n```\nworker\n```'
+  const container = renderSolid(() => (
+    <InstructionsEditor agents={['worker', 'coordinator']} onChange={() => {}} value={text} />
+  ))
+  ;[...container.querySelectorAll<HTMLElement>('[role=tab]')]
+    .find((tab) => tab.textContent === 'Preview')!
+    .click()
+  await settle()
+  flush()
+  expect(container.querySelector('pre')?.textContent).toContain('worker')
+  const colored = [...sets.values()].flat().map((range) => range.toString())
+  expect(colored.toSorted()).toEqual(['@coordinator', 'worker'])
 })

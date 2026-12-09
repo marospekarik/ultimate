@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web'
-import { createMemo, createSignal, For, Show } from 'solid-js'
+import { createMemo, createSignal, For, onSettled, Show } from 'solid-js'
 import { Markdown } from '@/components/markdown/markdown.solid.tsx'
 import { Checkbox } from '@/components/ui/checkbox.solid.tsx'
 import { Textarea } from '@/components/ui/input.solid.tsx'
@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch.solid.tsx'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@/components/ui/tabs.solid.tsx'
 import type { ModelsResponse } from '@/sdk/solid'
 import { cn } from '@/sdk/solid'
+import { FAMILY_COLORS } from '../../lib/families.shared.ts'
 import type { ModelRef } from './refs.ts'
 
 export function Field(props: {
@@ -185,7 +186,66 @@ const tabs = [
   { value: 'file', label: 'File' },
 ] as const
 
+const nameColors = [
+  FAMILY_COLORS.sky,
+  FAMILY_COLORS.violet,
+  FAMILY_COLORS.amber,
+  FAMILY_COLORS.emerald,
+  FAMILY_COLORS.pink,
+  FAMILY_COLORS.teal,
+]
+const nameStyle = nameColors
+  .map(
+    (color, index) =>
+      `::highlight(agent-name-${index}) { background-color: color-mix(in oklab, ${color} 28%, transparent); }`,
+  )
+  .join('\n')
+
+const colorOf = (name: string) =>
+  Array.from(name, (char) => char.charCodeAt(0)).reduce((sum, code) => sum + code, 0) %
+  nameColors.length
+
+function highlightAgentNames(root: HTMLElement, names: readonly string[]) {
+  const escaped = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const pattern = new RegExp(`(?<![\\w@-])@?(${escaped.join('|')})(?![\\w-])`, 'g')
+  const ranges: Range[][] = nameColors.map(() => [])
+  if (names.length > 0) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement?.closest('pre')) continue
+      for (const match of node.textContent!.matchAll(pattern)) {
+        const range = new Range()
+        range.setStart(node, match.index)
+        range.setEnd(node, match.index + match[0].length)
+        ranges[colorOf(match[1])].push(range)
+      }
+    }
+  }
+  ranges.forEach((list, index) => CSS.highlights.set(`agent-name-${index}`, new Highlight(...list)))
+}
+
+function AgentNamesMarkdown(props: { agents: readonly string[]; text: string }) {
+  let root: HTMLDivElement | undefined
+  onSettled(() => {
+    const show = () => highlightAgentNames(root!, props.agents)
+    const observer = new MutationObserver(show)
+    observer.observe(root!, { childList: true, subtree: true, characterData: true })
+    show()
+    return () => {
+      observer.disconnect()
+      nameColors.forEach((_, index) => CSS.highlights.delete(`agent-name-${index}`))
+    }
+  })
+  return (
+    <div ref={(element) => (root = element)}>
+      <style>{nameStyle}</style>
+      <Markdown text={props.text} />
+    </div>
+  )
+}
+
 export function InstructionsEditor(props: {
+  agents: readonly string[]
   value: string
   onChange: (value: string) => void
   file?: string
@@ -223,7 +283,7 @@ export function InstructionsEditor(props: {
           when={props.value.trim()}
           fallback={<p class="text-muted-foreground/70">Nothing to preview.</p>}
         >
-          <Markdown text={props.value} />
+          <AgentNamesMarkdown agents={props.agents} text={props.value} />
         </Show>
       </TabsPanel>
       <Show when={props.file !== undefined}>
