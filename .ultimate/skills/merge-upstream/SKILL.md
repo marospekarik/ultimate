@@ -25,7 +25,13 @@ cost (#85440: 95 calls growing to 157k tokens took 17% of a Claude 5 h window).
 
 ## Steps
 
-1. In your worktree: `git fetch origin`, then `git merge origin/main`. Never rebase, reset, stash or force-push.
+1. Before the merge, check two risks with `git diff --stat HEAD...origin/main -- package.json patches/ bin/`:
+   - **A Pi bump** (`@earendil-works/*` versions, renamed patches): read its commits for a schema migration. If one is
+     one-way, stop and send @ultimate a decision before you submit. @ultimate backs up every active `state.sqlite`
+     (`sqlite3 <db> ".backup <copy>"`, then `pragma integrity_check`) and names a deletion date. Pi 1.6.0 and 1.8.0
+     both did this.
+   - **A `bin/` change:** say it in the report. After the landing, @ultimate restarts the supervisor and the projects.
+   Then, in your worktree: `git fetch origin`, then `git merge origin/main`. Never rebase, reset, stash or force-push.
 2. List the conflicts with `git diff --name-only --diff-filter=U`. For each, read both sides and the upstream commits
    that touched it (`git log --oneline HEAD..origin/main -- <file>`).
 3. Resolve by intent, not by side:
