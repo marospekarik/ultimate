@@ -31,7 +31,7 @@ cost (#85440: 95 calls growing to 157k tokens took 17% of a Claude 5 h window).
      (`sqlite3 <db> ".backup <copy>"`, then `pragma integrity_check`) and names a deletion date. Pi 1.6.0 and 1.8.0
      both did this.
    - **A `bin/` change:** say it in the report. After the landing, @ultimate restarts the supervisor and the projects.
-   Then, in your worktree: `git fetch origin`, then `git merge origin/main`. Never rebase, reset, stash or force-push.
+     Then, in your worktree: `git fetch origin`, then `git merge origin/main`. Never rebase, reset, stash or force-push.
 2. List the conflicts with `git diff --name-only --diff-filter=U`. For each, read both sides and the upstream commits
    that touched it (`git log --oneline HEAD..origin/main -- <file>`).
 3. Resolve by intent, not by side:
