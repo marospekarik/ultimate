@@ -987,7 +987,7 @@ export function createLander(
                   `check failed twice: ${commands[failed]}`,
                   `${output}\n\n${load!.line}\n${load!.top}`,
                   untouchedFailures(output!, changedFiles)
-                    ? "Failed only in test files this change doesn't touch: likely load. Wait until the machine load drops, then submit once more (memory load-flake-resubmit)."
+                    ? "Failed only in test files this change doesn't touch: likely load. Arm an `ask` automation, subscribed to this branch, whose script prints FIRE once the 5-minute load average stayed below 4 for 10 minutes. When it fires, submit once more and delete the automation. If that submit fails again on other slow tests, fix those tests instead of retrying."
                     : 'Fix it at its cause (a flaky test too: fix or delete it), verify and submit again.',
                   load!.line,
                 )
