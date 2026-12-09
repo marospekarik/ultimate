@@ -10,8 +10,15 @@ export type Window = { name: string; used: number; resetsAt?: number; limited?: 
  */
 export type Reading = { at: number; plan?: string; windows: Window[]; error?: string }
 
-/** On conversation 1: the latest reading per provider (`claude-code`, `openai-codex`), and when Codex was last asked (ms). */
-export type LimitsState = { readings: Record<string, Reading>; codexAskedAt?: number }
+/**
+ * On conversation 1: the latest reading per provider (`claude-code`, `openai-codex`, `antigravity`), and when Codex and
+ * Antigravity were last asked (ms). An Antigravity window is named `<window>:<group>`.
+ */
+export type LimitsState = {
+  readings: Record<string, Reading>
+  codexAskedAt?: number
+  antigravityAskedAt?: number
+}
 
 /** On conversation 1: the latest usage reading of each subscription. */
 export const LimitsDoc = docRef<LimitsState>('limits.state')

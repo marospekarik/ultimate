@@ -9,7 +9,9 @@ import {
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { inProcess } from '../../lib/errors.shared.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
-import { claudeReading, codexReading } from './readings.ts'
+import { exec } from '../../lib/exec.ts'
+import { AcpApi, TurnEnded } from '../acp/api.ts'
+import { antigravityReading, claudeReading, codexReading } from './readings.ts'
 import { LimitsDoc } from './refs.ts'
 import type { LimitsState, Reading } from './refs.ts'
 
@@ -27,9 +29,10 @@ export const docs = [State]
 export const CODEX = 'openai-codex'
 const CLAUDE = 'claude-code'
 export const CODEX_EVERY = 10 * 60_000
+export const ANTIGRAVITY = 'antigravity'
 const USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'
 
-type Host = Pick<ExtensionHost, 'harness' | 'modelRuntime' | 'onOpen'>
+type Host = Pick<ExtensionHost, 'harness' | 'modelRuntime' | 'onOpen' | 'react' | 'want'>
 
 export const codexDue = (state: LimitsState | undefined, now: number) =>
   (state?.codexAskedAt ?? 0) + CODEX_EVERY <= now
@@ -72,6 +75,22 @@ export async function fetchCodex(
   }
 }
 
+export async function fetchAntigravity(
+  now: number,
+  run: typeof exec = exec,
+): Promise<Reading | string | undefined> {
+  try {
+    const { stdout } = await run(process.env.ULTIMATE_AGY_COMMAND || 'agy', ['usage', '--json'], {
+      signal: AbortSignal.timeout(15_000),
+    })
+    return antigravityReading(JSON.parse(stdout), now) ?? 'unexpected response'
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    console.error('limits: Antigravity usage read failed:', (error as Error).name)
+    return 'request failed'
+  }
+}
+
 export function apply(doc: LimitsState, provider: string, result: Reading | string, now: number) {
   const before = doc.readings[provider]
   const reading =
@@ -109,6 +128,18 @@ export default function limits(host: Host) {
     )
     await commit((doc) => apply(doc, CODEX, result, now))
   }
+  const refreshAntigravity = async () => {
+    if (!host.want(AcpApi)) return
+    const now = Date.now()
+    const claimed = await commit((doc) => {
+      if ((doc.antigravityAskedAt ?? 0) + CODEX_EVERY > now) return false
+      doc.antigravityAskedAt = now
+      return true
+    })
+    if (!claimed) return
+    const result = await fetchAntigravity(now)
+    if (result !== undefined) await commit((doc) => apply(doc, ANTIGRAVITY, result, now))
+  }
   const record = (why: string, work: Promise<void>) =>
     inProcess(
       why,
@@ -116,7 +147,22 @@ export default function limits(host: Host) {
     )
   host.onOpen(async () => {
     record('a usage reading is advisory: the next Codex answer asks again', refreshCodex())
+    record(
+      'a usage reading is advisory: the next Antigravity turn asks again',
+      refreshAntigravity(),
+    )
   })
+  host.react(
+    'antigravity',
+    [TurnEnded],
+    () => {
+      record(
+        'a usage reading is advisory: the next Antigravity turn asks again',
+        refreshAntigravity(),
+      )
+    },
+    { from: 'now' },
+  )
   return defineExtension({
     name: 'limits',
     hooks: [

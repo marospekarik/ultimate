@@ -2,7 +2,7 @@ import { For, Show, createMemo } from 'solid-js'
 import { Popover, PopoverContent } from '@/components/ui/popover.solid.tsx'
 import { StatusPopoverTrigger } from '@/components/ui/status-trigger.solid.tsx'
 import { ROOT, cn, formatAgo, formatDuration, useDocOf, useNow } from '@/sdk/solid'
-import { ClaudeMark, OpenAIMark } from './marks.solid.tsx'
+import { ClaudeMark, GeminiMark, OpenAIMark } from './marks.solid.tsx'
 import { LimitsDoc } from './refs.ts'
 import type { Reading, Window } from './refs.ts'
 
@@ -11,6 +11,7 @@ export const STALE = 6 * 3600_000
 const PROVIDERS = [
   { id: 'claude-code', name: 'Claude Code', Mark: ClaudeMark },
   { id: 'openai-codex', name: 'Codex', Mark: OpenAIMark },
+  { id: 'antigravity', name: 'Antigravity', Mark: GeminiMark },
 ]
 
 const LABELS: Record<string, string> = {
@@ -19,7 +20,10 @@ const LABELS: Record<string, string> = {
   seven_day_opus: 'Weekly · Opus',
   seven_day_sonnet: 'Weekly · Sonnet',
 }
-const label = (name: string) => LABELS[name] ?? name.replaceAll('_', ' ')
+const label = (name: string) => {
+  const [kind, group] = name.split(':', 2)
+  return group ? `${LABELS[kind] ?? kind} · ${group}` : (LABELS[name] ?? name.replaceAll('_', ' '))
+}
 const rank = (name: string) => (name.startsWith('seven_day') ? 0 : 1)
 
 const hasReset = (window: Window, now: number) =>
