@@ -9,6 +9,10 @@ const harness = vi.hoisted(() => ({
   server: undefined as ReturnType<typeof fakeSubscriptions> | undefined,
   follows: [] as { after?: string; answer: (rows: SystemRow[], head: string) => void }[],
 }))
+vi.mock('../../feed.web.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../feed.web.ts')>()),
+  KEEP: 20,
+}))
 vi.mock('../../../../web/src/sdk/client.ts', async () => {
   const { createStore } = await import('../../../../web/src/sdk/store.ts')
   const { createApi } = await import('../../../../web/src/sdk/api.ts')
@@ -138,12 +142,12 @@ it('reloads the newest page when a partial follow grows the feed past KEEP', asy
   )!
   const rows = (prefix: string, count: number) =>
     Array.from({ length: count }, (_, index) => row(`${prefix}${index}`))
-  stream.send('read', { result: { rows: rows('old', 990), head: 'h1' }, rev: 1 }, newest.sub)
+  stream.send('read', { result: { rows: rows('old', 15), head: 'h1' }, rev: 1 }, newest.sub)
   await settle()
-  stream.send('read', { result: { rows: rows('top', 100), head: 'h2' }, rev: 2 }, newest.sub)
+  stream.send('read', { result: { rows: rows('top', 10), head: 'h2' }, rev: 2 }, newest.sub)
   await settle()
   harness.follows[0].answer(rows('new', 20), 'h2')
   await settle()
-  expect(view.querySelectorAll('[data-row]')).toHaveLength(100)
+  expect(view.querySelectorAll('[data-row]')).toHaveLength(10)
   expect(view.textContent).toContain('row top0')
 })

@@ -31,11 +31,11 @@ export const loaded = (_feed: Feed, page: Page): Feed => ({
   paged: false,
 })
 
-export function followed(feed: Feed, from: string, page: Page): Feed {
+export function followed(feed: Feed, from: string, page: Page, keep = KEEP): Feed {
   if (feed.head !== from) return { ...feed, loading: false }
   const rows = [...page.rows, ...feed.rows]
   const { error: _, ...rest } = feed
-  const unpagedOverflowNeedsFreshHead = rows.length > KEEP && !feed.paged
+  const unpagedOverflowNeedsFreshHead = rows.length > keep && !feed.paged
   if (unpagedOverflowNeedsFreshHead) {
     const { head: _head, ...restartFromNewestPage } = rest
     return { ...restartFromNewestPage, rows, loading: false }

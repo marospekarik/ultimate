@@ -30,6 +30,7 @@ import {
   empty,
   failed,
   followed,
+  KEEP,
   loaded,
   older,
   pagesOlder,
@@ -106,7 +107,7 @@ function useStream(filter: Accessor<SystemFilter>, live: Accessor<boolean>) {
     const { head, loading } = current
     if (!newestPage || head === newestPage.head) return
     if (head === undefined) setState((previous) => loaded(previous, newestPage))
-    else if (!loading) request({ after: head }, (feed, page) => followed(feed, head, page))
+    else if (!loading) request({ after: head }, (feed, page) => followed(feed, head, page, KEEP))
   }
   const newest = useAction(
     StreamAction,
