@@ -25,7 +25,7 @@ import { readJson, writeJson } from '../../lib/json-file.ts'
 import { acquireLock } from '../../lib/lock.ts'
 import { inProcess, settled, sqliteCode } from '../../lib/errors.shared.ts'
 
-// Pi upstream: @earendil-works/pi-coding-agent@1.8.0 src/extensions/mcp/oauth.ts — pi's Client ID Metadata Documents on pi.dev (PI_CLIENT_METADATA_DOCUMENTS and isClientMetadataDocumentCallback), not exported. They list loopback redirect URIs on /callback, any port. Drop when pi-mcp exports pi's client identity.
+// Pi upstream: @earendil-works/pi-coding-agent@1.9.0 src/extensions/mcp/oauth.ts — pi's Client ID Metadata Documents on pi.dev (PI_CLIENT_METADATA_DOCUMENTS and isClientMetadataDocumentCallback), not exported. They list loopback redirect URIs on /callback, any port. Drop when pi-mcp exports pi's client identity.
 const PI_CLIENT_DOCUMENTS: McpClientMetadataDocuments = {
   baseUrl: 'https://pi.dev/oauth',
   listsRedirectUrl: (redirectUrl) => {
