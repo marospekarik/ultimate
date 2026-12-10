@@ -233,6 +233,7 @@ function localReads(host: ExtensionHost, context: Context) {
       return snapshot ?? token.definition.initial()
     },
     automations: () => host.need(AutomationsApi).overview(),
+    agents: () => agentDefinitions(host),
   } satisfies Record<Read, (args: unknown[]) => unknown>
 }
 
@@ -365,8 +366,8 @@ function helpers(host: ExtensionHost): Helper[] {
     },
     {
       name: 'agents',
-      summary: '() — agent definitions and errors',
-      execute: () => agentDefinitions(host),
+      summary: '(options?) — agent definitions and errors',
+      execute: read('agents', 0),
     },
     {
       name: 'doc',
