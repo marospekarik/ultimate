@@ -31,6 +31,12 @@ cost (#85440: 95 calls growing to 157k tokens took 17% of a Claude 5 h window).
      (`sqlite3 <db> ".backup <copy>"`, then `pragma integrity_check`) and names a deletion date. Pi 1.6.0 and 1.8.0
      both did this.
    - **A `bin/` change:** say it in the report. After the landing, @ultimate restarts the supervisor and the projects.
+   - **A removed extension:** list them with `git diff --diff-filter=D --name-only HEAD...origin/main -- extensions/ | cut -d/ -f2 | sort -u`.
+     Match each name against `~/.ultimate/settings.json` (`extensions.enable`) and the `tools:` of every agent definition
+     in this clone's and the user's `agents/` folders, and in each project's `.ultimate/agents/`. If one matches, stop
+     before submit and send @ultimate a `Decisions:` block. Put the evidence first: what uses it and what breaks. Then
+     give the options (take the removal; keep it as a personal extension). Upstream removed `acp` and `antigravity`
+     this way in 9857cee, and our reviewers broke.
      Then, in your worktree: `git fetch origin`, then `git merge origin/main`. Never rebase, reset, stash or force-push.
 2. List the conflicts with `git diff --name-only --diff-filter=U`. For each, read both sides and the upstream commits
    that touched it (`git log --oneline HEAD..origin/main -- <file>`).
