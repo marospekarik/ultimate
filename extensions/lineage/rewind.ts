@@ -52,7 +52,6 @@ const SUMMARY_SYSTEM =
 
 async function refusal(host: ExtensionHost, tx: Tx, id: ConversationId, at: EntryId) {
   if (!(await tx.conversation(id))) return `No conversation #${id}`
-  if ((await tx.doc(host.metadata, id)).external) return 'ACP conversations cannot go back.'
   if ((await tx.doc(Roots, ROOT_CONVERSATION_ID)).roots.includes(id))
     return "Roots can't go back: a root's context is its tally."
   const found = await tx.scanEntries({ conversationId: id, minEntryId: at, maxEntryId: at }, 1)
@@ -221,7 +220,7 @@ async function checkoutAndTreeFactsAfterEntry(
   const paths = edited.inside
   if (top)
     for (const { data } of after) {
-      const commitPathsOrEmpty = await git(
+      const commitPaths = await git(
         top,
         'diff-tree',
         '-r',
@@ -230,8 +229,8 @@ async function checkoutAndTreeFactsAfterEntry(
         '--root',
         '--diff-merges=first-parent',
         data.sha,
-      ).catch(() => '')
-      for (const path of rows(commitPathsOrEmpty)) paths.add(path)
+      )
+      for (const path of rows(commitPaths)) paths.add(path)
     }
   const files = [
     ...(top ? await fileStates(top, paths, checkoutTipAtRewindPoint) : []),

@@ -138,6 +138,13 @@ it('fast-forwards a clone behind origin and reports the lockfile change', async 
   expect(await git(clone, 'rev-parse', 'HEAD')).toBe(tip)
 })
 
+it('reports a detached HEAD as an update refusal, not a Git failure', async () => {
+  const { clone } = await fixture()
+  const run = gitIn(clone)
+  await run('checkout', '-q', '--detach')
+  expect((await standing(run)).refused).toBe('The checkout is on a detached HEAD, not main')
+})
+
 it('refuses a dirty, switched or diverged clone and leaves it alone', async () => {
   const { clone, push } = await fixture()
   await push({ 'extensions/a/web.tsx': 'x\n' })

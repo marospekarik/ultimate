@@ -43,8 +43,6 @@ export const defaultOff: readonly string[] = [
   'classify',
   'phase',
   'sounds',
-  'acp',
-  'antigravity',
   'push',
   'viewers',
   'showme',
