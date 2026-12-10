@@ -37,6 +37,7 @@ import { git, isolatable } from '../../lib/git.ts'
 import {
   ignoring,
   inProcess,
+  isExitCode,
   isMissing,
   rebuiltOnOpen,
   meansNone,
@@ -472,7 +473,7 @@ async function refCheckout(
     host.projectRoot,
     'rev-parse',
     '--show-toplevel',
-  ).catch(() => '')
+  ).catch(ignoring(isExitCode(128)))
   if (!anyCheckoutOfTheRepository)
     throw new Error('Cannot preview a commit: the project is not a Git repository')
   const source = await realpath(anyCheckoutOfTheRepository)
@@ -483,7 +484,7 @@ async function refCheckout(
     '--quiet',
     '--end-of-options',
     `${ref}^{commit}`,
-  ).catch(() => '')
+  ).catch(ignoring(isExitCode(1)))
   if (!commit) throw new Error(`Unknown commit ${ref}: fetch it first`)
   const path = join(home, 'checkouts', basename(source))
   const branch = previewBranch(home, 'checkout')

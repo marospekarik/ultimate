@@ -112,7 +112,9 @@ export async function fastForward(
 }
 
 export async function standingUpstream(git: Git): Promise<Standing> {
-  const branch = await git('symbolic-ref', '--quiet', '--short', 'HEAD').catch(() => '')
+  const branch = await git('symbolic-ref', '--quiet', '--short', 'HEAD').catch(
+    ignoring(isExitCode(1)),
+  )
   const result: Standing = { branch: branch || 'HEAD', remote: '', ahead: 0, behind: 0 }
   if (!branch) {
     result.refused = 'The checkout is on a detached HEAD'
@@ -123,7 +125,7 @@ export async function standingUpstream(git: Git): Promise<Standing> {
     '--abbrev-ref',
     '--symbolic-full-name',
     `${branch}@{upstream}`,
-  ).catch(() => '')
+  ).catch(ignoring(isExitCode(128)))
   if (!upstream) {
     result.refused = `${branch} has no upstream; set one with git branch --set-upstream-to`
     return result

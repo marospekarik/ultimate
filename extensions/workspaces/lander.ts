@@ -18,7 +18,7 @@ import { defineTask, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { debounce, deadline } from '../../lib/timers.shared.ts'
 import { exec } from '../../lib/exec.ts'
 import { git, slowGitTimeoutMs } from '../../lib/git.ts'
-import { overshadowed, retriedLater } from '../../lib/errors.shared.ts'
+import { ignoring, isExitCode, overshadowed, retriedLater } from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
 import { readSettings, userSettingsPath } from '../../lib/settings.ts'
 import { quoteMentions } from '../../lib/mentions.ts'
@@ -1169,7 +1169,7 @@ export function createLander(
               tip: fetched,
               base:
                 (await git(source, 'merge-base', `refs/heads/${target}`, fetched).catch(
-                  () => '',
+                  ignoring(isExitCode(1)),
                 )) || (await git(source, 'rev-parse', `refs/heads/${target}`)),
             },
             context,
