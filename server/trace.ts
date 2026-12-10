@@ -15,10 +15,7 @@ import { batch, every } from '../lib/timers.shared.ts'
 import { meansNone } from '../lib/errors.shared.ts'
 import type { Cancel } from '../lib/timers.shared.ts'
 
-export type TraceContext = EventContext & {
-  traceId: string
-  parentCall: string
-}
+export type TraceContext = EventContext & { traceId: string; parentCall: string }
 export type CallKind = 'service' | 'action' | 'reactor' | 'tool' | 'model'
 export interface Call {
   kind: CallKind
@@ -475,12 +472,7 @@ CREATE INDEX IF NOT EXISTS calls_at ON calls (at);`
             `SELECT rowid AS seq, ${COLUMNS.join(', ')} FROM calls ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY rowid ${query.after === undefined ? 'DESC' : 'ASC'} LIMIT ${limit}`,
           )
           .all(...values)
-          .map(
-            (value) =>
-              row(value as Record<string, unknown>) as CallRow & {
-                seq: number
-              },
-          )
+          .map((value) => row(value as Record<string, unknown>) as CallRow & { seq: number })
         const last = database.prepare('SELECT max(rowid) AS last FROM calls').get() as {
           last: number | null
         }

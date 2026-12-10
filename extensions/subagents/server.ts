@@ -138,10 +138,7 @@ const Anchor = defineTask<null, { phase: 'done' }, null>({
   phases: {
     done: (_task, runtime, context) =>
       runtime.commit(
-        () => ({
-          status: 'terminal',
-          outcome: { status: 'completed', result: null },
-        }),
+        () => ({ status: 'terminal', outcome: { status: 'completed', result: null } }),
         context,
       ),
   },
@@ -189,11 +186,7 @@ async function lastWordsOfRun(tx: Tx, input: SubmissionRecord & { entry: EntryId
   let cursor: Cursor | undefined
   do {
     const page = await tx.scanEntries(
-      {
-        conversationId: input.conversationId,
-        minEntryId: input.entry,
-        order: 'ascending',
-      },
+      { conversationId: input.conversationId, minEntryId: input.entry, order: 'ascending' },
       50,
       cursor,
     )
@@ -250,11 +243,7 @@ async function claimInputs(tx: Tx, parent: ConversationId, inputs: SubmissionId[
   return true
 }
 async function settleLegacyReported(tx: Tx) {
-  const legacy: {
-    id: ConversationId
-    agent: { reported?: EntryId[] }
-    requests: string[]
-  }[] = []
+  const legacy: { id: ConversationId; agent: { reported?: EntryId[] }; requests: string[] }[] = []
   let cursor: Cursor | undefined
   do {
     const page = await tx.scanConversations({}, 256, cursor)
@@ -477,10 +466,7 @@ function createReporter(
           )
         }
         await runtime.commit(
-          () => ({
-            status: 'terminal',
-            outcome: { status: 'completed', result: null },
-          }),
+          () => ({ status: 'terminal', outcome: { status: 'completed', result: null } }),
           context,
         )
       },
@@ -522,10 +508,7 @@ async function stateNote(tx: Tx, conversationId: ConversationId, now: number) {
   ].join(' ')
   return {
     entries: [
-      {
-        kind: 'subagents.note',
-        model: [{ role: 'user' as const, content, timestamp: now }],
-      },
+      { kind: 'subagents.note', model: [{ role: 'user' as const, content, timestamp: now }] },
     ],
   }
 }
@@ -932,19 +915,14 @@ export default function subagents(
               : undefined
           let created: ConversationRecord | undefined
           if (id === undefined) {
-            created = await tx.createConversation({
-              ownership: { kind: 'ownerless' },
-            })
+            created = await tx.createConversation({ ownership: { kind: 'ownerless' } })
             id = created.id
             index[name] = id
           }
           const base = { ...main, ...(await hostDefault(host)) }
           await reconfigure(tx, id, definition, base, host.modelRuntime)
           await configure(tx, id, { cwd: host.projectRoot })
-          Object.assign(await tx.doc(host.metadata, id), {
-            label: 'agent',
-            title: `@${name}`,
-          })
+          Object.assign(await tx.doc(host.metadata, id), { label: 'agent', title: `@${name}` })
           await conversations.setAutomaticSummaries(tx, id, false)
           await conversations.setStanding(tx, id, true)
           setMark(await tx.doc(Marks, ROOT_CONVERSATION_ID), definition)
@@ -1117,11 +1095,7 @@ export default function subagents(
           steer: false,
           answer: submission.answer,
         },
-        {
-          conversationId: parent,
-          ownership: { kind: 'conversation' },
-          background: true,
-        },
+        { conversationId: parent, ownership: { kind: 'conversation' }, background: true },
       )
       state.actions[reportRequestForAnswer(submission.answer)] = {
         conversationId: submission.conversationId,
@@ -1163,11 +1137,7 @@ export default function subagents(
           failed: true,
           ...(said === undefined ? {} : { said }),
         },
-        {
-          conversationId: parent,
-          ownership: { kind: 'conversation' },
-          background: true,
-        },
+        { conversationId: parent, ownership: { kind: 'conversation' }, background: true },
       )
     }, BACKGROUND_CONTEXT)
   }
@@ -1218,10 +1188,7 @@ export default function subagents(
             submission.status === 'queued' || submission.status === 'placed' ? [submission.id] : [],
           ),
         }
-        return {
-          input: doc.answersSince.input,
-          open: new Set(doc.answersSince.open),
-        }
+        return { input: doc.answersSince.input, open: new Set(doc.answersSince.open) }
       }, BACKGROUND_CONTEXT)
       let unsettled: SubmissionRecord | undefined
       for (const submission of unseen.toReversed()) {
@@ -1331,14 +1298,8 @@ export default function subagents(
             const ultimate = (await api.snapshot(Standing, ROOT_CONVERSATION_ID, context))?.ultimate
             if (ultimate !== api.conversationId) return undefined
             const cwd = (await api.snapshot(AgentDoc, api.conversationId, context))?.cwd
-            const roots = {
-              project: host.projectRoot,
-              userHome: host.userHome,
-            }
-            return isConfigPath(path, {
-              ...roots,
-              cwd: cwd ?? host.projectRoot,
-            })
+            const roots = { project: host.projectRoot, userHome: host.userHome }
+            return isConfigPath(path, { ...roots, cwd: cwd ?? host.projectRoot })
               ? undefined
               : { block: configPathRefusal(path, roots) }
           }
@@ -1407,15 +1368,9 @@ export default function subagents(
             }),
           ),
           family: opt(
-            str({
-              description: 'For start: the model family to run on (fast, review…).',
-            }),
+            str({ description: 'For start: the model family to run on (fast, review…).' }),
           ),
-          model: opt(
-            str({
-              description: 'For start: provider/modelId, instead of a family.',
-            }),
-          ),
+          model: opt(str({ description: 'For start: provider/modelId, instead of a family.' })),
           thinking: opt(strEnum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])),
           tools: opt(
             arr(str(), {
@@ -1550,12 +1505,7 @@ export default function subagents(
                 await conversations.requestSummary(
                   tx,
                   api.conversationId,
-                  {
-                    reason: 'spawn',
-                    answer: assistant!,
-                    agent: label!,
-                    task: text,
-                  },
+                  { reason: 'spawn', answer: assistant!, agent: label!, task: text },
                   model,
                 )
                 const owner = await tx.createTask(Anchor, null, {
@@ -1796,9 +1746,7 @@ export default function subagents(
           if (!(await waitForChildLocally(api, id, reporters, true, context)))
             return finish(
               `Wait yielded for subagent ${id}; work continues. ${YIELDED}`,
-              details(id, index.agents[String(id)].background, {
-                yielded: true,
-              }),
+              details(id, index.agents[String(id)].background, { yielded: true }),
             )
           const answer = await api.commit(async (tx) => {
             let cursor: Cursor | undefined

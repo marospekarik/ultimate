@@ -100,10 +100,7 @@ const StoreCopied = defineDoc({
 const KEPT_SUMMARY_LIMIT = 1000
 export { SummaryDoc }
 export const docs = [CodemodeStoreDoc, SummaryDoc, PendingDoc]
-const terminal = {
-  status: 'terminal',
-  outcome: { status: 'completed', result: null },
-} as const
+const terminal = { status: 'terminal', outcome: { status: 'completed', result: null } } as const
 
 function localReads(host: ExtensionHost, context: Context) {
   const conversations = () =>
@@ -440,9 +437,7 @@ export function withDefaultTimeout(code: string) {
 
 export default function codemode(host: ExtensionHost) {
   const sandbox = host.resource('codemode.sandbox', () => {
-    const created = new CodemodeSandbox({
-      memoryLimitBytes: 256 * 1024 * 1024,
-    })
+    const created = new CodemodeSandbox({ memoryLimitBytes: 256 * 1024 * 1024 })
     host.onClose(() => created.close())
     return created
   })
@@ -519,10 +514,7 @@ export default function codemode(host: ExtensionHost) {
         },
         context,
       )
-      return {
-        output: [{ type: 'text', text: JSON.stringify(sent) }],
-        structuredOutput: sent,
-      }
+      return { output: [{ type: 'text', text: JSON.stringify(sent) }], structuredOutput: sent }
     },
   })
   const copyRetiredStoreOnce = (api: HookApi, context: Context) =>
@@ -661,12 +653,7 @@ export default function codemode(host: ExtensionHost) {
           await copyRetiredStoreOnce(api, context)
           const code = call.arguments.code
           return typeof code === 'string'
-            ? {
-                arguments: {
-                  ...call.arguments,
-                  code: withDefaultTimeout(code),
-                },
-              }
+            ? { arguments: { ...call.arguments, code: withDefaultTimeout(code) } }
             : undefined
         },
         afterTool: async (call, result, api) => {

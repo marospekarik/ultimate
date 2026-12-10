@@ -140,11 +140,7 @@ export default function debug(host: ExtensionHost) {
           [
             age(row.at).padEnd(6),
             call(row),
-            ids({
-              trace: row.trace,
-              conversation: row.conversation,
-              entry: row.entry,
-            }),
+            ids({ trace: row.trace, conversation: row.conversation, entry: row.entry }),
           ].join('  '),
         )
         return lines.length ? bounded(lines, limit) : 'No calls.'
@@ -200,12 +196,7 @@ export default function debug(host: ExtensionHost) {
             }),
           ),
           trace: opt(str({ minLength: 1, description: 'trace: a trace id.' })),
-          conversation: opt(
-            int({
-              minimum: 1,
-              description: 'trace: calls of this conversation.',
-            }),
-          ),
+          conversation: opt(int({ minimum: 1, description: 'trace: calls of this conversation.' })),
           name: opt(str({ minLength: 1, description: 'api: extension name.' })),
           limit: opt(int({ minimum: 1, maximum: 1000 })),
         }),
