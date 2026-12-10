@@ -100,7 +100,10 @@ const StoreCopied = defineDoc({
 const KEPT_SUMMARY_LIMIT = 1000
 export { SummaryDoc }
 export const docs = [CodemodeStoreDoc, SummaryDoc, PendingDoc]
-const terminal = { status: 'terminal', outcome: { status: 'completed', result: null } } as const
+const terminal = {
+  status: 'terminal',
+  outcome: { status: 'completed', result: null },
+} as const
 
 function localReads(host: ExtensionHost, context: Context) {
   const conversations = () =>
@@ -437,7 +440,9 @@ export function withDefaultTimeout(code: string) {
 
 export default function codemode(host: ExtensionHost) {
   const sandbox = host.resource('codemode.sandbox', () => {
-    const created = new CodemodeSandbox({ memoryLimitBytes: 256 * 1024 * 1024 })
+    const created = new CodemodeSandbox({
+      memoryLimitBytes: 256 * 1024 * 1024,
+    })
     host.onClose(() => created.close())
     return created
   })
@@ -514,7 +519,10 @@ export default function codemode(host: ExtensionHost) {
         },
         context,
       )
-      return { output: [{ type: 'text', text: JSON.stringify(sent) }], structuredOutput: sent }
+      return {
+        output: [{ type: 'text', text: JSON.stringify(sent) }],
+        structuredOutput: sent,
+      }
     },
   })
   const copyRetiredStoreOnce = (api: HookApi, context: Context) =>
@@ -653,7 +661,12 @@ export default function codemode(host: ExtensionHost) {
           await copyRetiredStoreOnce(api, context)
           const code = call.arguments.code
           return typeof code === 'string'
-            ? { arguments: { ...call.arguments, code: withDefaultTimeout(code) } }
+            ? {
+                arguments: {
+                  ...call.arguments,
+                  code: withDefaultTimeout(code),
+                },
+              }
             : undefined
         },
         afterTool: async (call, result, api) => {
@@ -698,7 +711,7 @@ export default function codemode(host: ExtensionHost) {
           'Use codemode for dependent/parallel calls, filtered results or introspection; single calls use tools directly.' +
             ' Only text(), image() and return values enter context; filter to concise findings.' +
             ' Discover extension contracts with ultimate.apis() and read one with ultimate.api(name); act on them through tools.action({extension, action, args}).' +
-            ' A subagent started from a script runs in the background; wait for it at top level.',
+            ' A script only starts or messages subagents, in the background; to wait, end the script and call `subagent {action: "wait", id}` as a normal tool call, or end your turn and let its report arrive.',
           `A script makes at most ${MAX_MODEL_CALLS} models.classify/generateImages calls; its result ends with a usage line. A script resumes after a restart; keep long-run progress with store() so a later call can continue.`,
           `Read-only introspection globals (each result is journaled):\n${reference}\nFull signatures: \`${join(host.ultimateRoot, 'extensions/codemode/README.md')}\` (Introspection).`,
           sameTools,

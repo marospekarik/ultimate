@@ -68,7 +68,11 @@ async function start() {
     join(root, 'extensions/beta/api.ts'),
     '/**\n * Beta: answers pings and says so with an event. Use it to test.\n */\nexport type Beta = { ping(): string }\n',
   )
-  const server = await fauxServer({ ultimateRoot: root, home: join(root, 'home'), userHome: root })
+  const server = await fauxServer({
+    ultimateRoot: root,
+    home: join(root, 'home'),
+    userHome: root,
+  })
   servers.push(server)
   for (const name of ['debug', ...Object.keys(extensions)])
     expect(server.extensions.info().find((entry) => entry.name === name)?.server?.error).toBe(
@@ -125,6 +129,10 @@ it('shows events, reactor failures, the catalogue and a trace tree, within limit
   expect(rows).toHaveLength(2)
   for (const row of rows)
     expect(row).toMatch(/^\d+(\.\d)?m?s\s+\w+ {2}\S+ → \S+ {2}\d+ms .* trace=\S+ conversation=1$/)
+  const epochRows = (await debug({ call: 'trace', since: Date.now() - 3_600_000, limit: 2 })).split(
+    '\n',
+  )
+  expect(epochRows).toHaveLength(2)
   const first = server.extensions.trace.query().find((row) => row.name === 'alpha/go')!
   // Both timer retries join the first event's trace.
   await vi.advanceTimersByTimeAsync(1_000)
@@ -143,7 +151,9 @@ it('shows events, reactor failures, the catalogue and a trace tree, within limit
     [...tree.slice(0, 2), `… ${tree.length - 2} more; narrow the query or raise limit`].join('\n'),
   )
   expect(await debug({ call: 'trace', trace: 'unknown' })).toBe('No calls.')
-  const allCalls = server.extensions.trace.query({ conversation: 1 as ConversationId })
+  const allCalls = server.extensions.trace.query({
+    conversation: 1 as ConversationId,
+  })
   expect(
     await debug({
       call: 'trace',
