@@ -871,6 +871,7 @@ export default function automations(host: ExtensionHost) {
         prompt: Boolean(a.prompt),
         fires: a.fires,
         lastFireAt: a.lastFireAt,
+        heldAt: a.condition?.heldAt,
         scope: a.scope,
         scriptState: a.script?.state,
         lastError: a.script?.error,
