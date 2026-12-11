@@ -1,11 +1,10 @@
-import { resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import { afterEach, expect, it } from 'vitest'
 import { browserBinary } from '../../extensions/browser/server.ts'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
 import { context } from '../../server/harness.ts'
-import { fauxServer, post, removeTemp, temp, until } from '../helpers.ts'
+import { post, prebuiltServer, removeTemp, temp, until } from '../helpers.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -15,9 +14,7 @@ afterEach(async () => {
 it('keeps the reading position, the caret and keys typed during the reload', async () => {
   const home = await temp('ultimate-reload-place-')
   cleanup.push(() => removeTemp(home))
-  const server = await fauxServer({
-    ultimateRoot: resolve('.'),
-    projectRoot: resolve('.'),
+  const server = await prebuiltServer({
     userHome: home,
     home: `${home}/state`,
     port: 0,
