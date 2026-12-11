@@ -53,8 +53,9 @@ Each automation has one or both:
   nothing to report ends its turn quietly.
 
 The owner of an automation can hold its fires through the `automations.hold` extension point: a held fire is dropped
-before it starts a run, wakes a subscriber or emits `automations.fired` (a condition still counts the crossing). Dream
-provides it to hold its built-ins once the chapter has dreamed.
+before it starts a run, wakes a subscriber or emits `automations.fired`. A condition still counts the crossing and
+records it as `condition.heldAt`, which its row shows as "held <time>". Dream provides it to hold its built-ins while
+a dream runs or waits for sleep.
 
 Without either, create subscribes the caller; nothing may leave an automation with neither. To be reminded, subscribe:
 a prompt run costs a whole agent turn per fire. The seventh fire within an hour pauses the automation instead,

@@ -124,7 +124,7 @@ export function stateLine(automation: Automation, now: number, formatTime: Forma
         : `${Math.round(condition.value)}% now`
       : condition.above <= 10
         ? `won't re-arm${automation.lastFireAt ? ` · fired ${clock(automation.lastFireAt, now, formatTime)}` : ''}`
-        : `${automation.lastFireAt ? `fired ${clock(automation.lastFireAt, now, formatTime)} · ` : ''}re-arms below ${condition.above - 10}%`
+        : `${condition.heldAt ? `held ${clock(condition.heldAt, now, formatTime)} · ` : automation.lastFireAt ? `fired ${clock(automation.lastFireAt, now, formatTime)} · ` : ''}re-arms below ${condition.above - 10}%`
   }
   if (automation.event && !attention(look) && look !== 'working')
     return automation.fires

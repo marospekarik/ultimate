@@ -168,6 +168,7 @@ export function triggers(
       if (condition.idleFor) await sleepUntil(tx, a, due)
       return
     }
+    const fires = a.fires
     const count = (n: number) =>
       Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n)
     await fire(
@@ -178,6 +179,8 @@ export function triggers(
     )
     condition.armed = false
     condition.firedAt = now
+    if (a.fires === fires) condition.heldAt = now
+    else delete condition.heldAt
   }
   const IdleWaker = defineTask<
     { id: string; until: number },

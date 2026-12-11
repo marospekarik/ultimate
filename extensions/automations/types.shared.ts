@@ -43,6 +43,7 @@ export type Automation = {
     idleFor?: Milliseconds
     inputAt?: Milliseconds
     firedAt?: number
+    heldAt?: number
     waker?: TaskId
   }
   recentFires?: number[]
@@ -84,6 +85,7 @@ export type AutomationSummary = {
   prompt: boolean
   fires: number
   lastFireAt?: number
+  heldAt?: number
   scope?: 'project'
   scriptState?: NonNullable<Automation['script']>['state']
   lastError?: string

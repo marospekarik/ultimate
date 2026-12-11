@@ -367,12 +367,11 @@ it('keeps the open ask when a second fire passed the hold before the first one o
   expect(await f.requests()).toEqual([{ requestId: `dream.asked:${id}:1`, type: 'write' }])
 })
 
-it('holds both built-ins after a dream ran in this chapter, until the user sleeps or stays', async () => {
+it('holds both built-ins while a dream branch runs, and shows the held crossing', async () => {
   const f = await fixture()
   const id = (await f.own())!
   const pause = (await f.ownPause())!
   f.host.harness().resume()
-  // A dream branch ran in this chapter and was concluded; nothing is prepared yet.
   await f.harness.commit(async (tx) => {
     const doc = await tx.doc(Next, ROOT_CONVERSATION_ID)
     doc.dream = { branch: 9 as ConversationId, requested: 1 as EntryId, at: Date.now() }
@@ -381,9 +380,31 @@ it('holds both built-ins after a dream ran in this chapter, until the user sleep
   await until(async () => (await f.record(id)).condition?.value === 71)
   await f.settle()
   // The crossing counts (it re-arms below 60 as usual) but fires nothing: no wake-up, no dream ask.
-  expect(await f.record(id)).toMatchObject({ fires: 0, condition: { armed: false } })
+  expect(await f.record(id)).toMatchObject({
+    fires: 0,
+    condition: { armed: false, heldAt: expect.any(Number) },
+  })
   expect(await f.requests()).toEqual([])
   expect(await f.harness.commit((tx) => f.host.need(Hold).held(tx, pause), context)).toBe(true)
+})
+
+it('asks again once the dream branch of this chapter is concluded', async () => {
+  const f = await fixture()
+  const id = (await f.own())!
+  f.host.harness().resume()
+  // A dream ran in patient-restarts and the user never pressed Stay: its triggers stayed silent for ten days.
+  await f.harness.commit(async (tx) => {
+    const doc = await tx.doc(Next, ROOT_CONVERSATION_ID)
+    doc.dream = { branch: 9 as ConversationId, requested: 1 as EntryId, at: Date.now() }
+  }, context)
+  f.concluded.add(9 as ConversationId)
+  await f.usage(71)
+  await until(async () => (await f.record(id)).condition?.value === 71)
+  await f.settle()
+  expect((await f.record(id)).condition?.heldAt).toBeUndefined()
+  expect(await f.record(id)).toMatchObject({ fires: 1 })
+  await until(async () => (await f.requests()).length === 1)
+  expect(await f.requests()).toEqual([{ requestId: `dream.asked:${id}:1`, type: 'write' }])
 })
 
 it('asks again after the user chose to stay in the chapter a dream ran in', async () => {
