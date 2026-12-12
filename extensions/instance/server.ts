@@ -111,21 +111,16 @@ async function seedPiAgent(from: string, to: string) {
 
 const withoutVendored = (source: string) => !['.git', 'node_modules'].includes(basename(source))
 
-export async function seedUserHome(from: string, to: string, userExtensions?: string) {
+export async function seedUserHome(from: string, to: string) {
   const source = join(from, '.ultimate')
   await mkdir(dirname(to), { recursive: true })
   const staging = await mkdtemp(`${to}.seed-`)
   const target = join(staging, '.ultimate')
   try {
     await mkdir(target, { mode: 0o700 })
-    if (userExtensions && !(await stat(userExtensions).catch(meansNone))?.isDirectory())
-      throw new Error(
-        `userExtensions ${userExtensions} is not a folder: pass an existing absolute folder`,
-      )
     for (const name of PRIVATE_CONFIG_COPIES) {
-      const origin = name === 'extensions' && userExtensions ? userExtensions : join(source, name)
-      if (!(await lstat(origin).catch(ignoring(isMissing)))) continue
-      await cp(origin, join(target, name), {
+      if (!(await lstat(join(source, name)).catch(ignoring(isMissing)))) continue
+      await cp(join(source, name), join(target, name), {
         recursive: true,
         dereference: true,
         errorOnExist: true,
@@ -449,7 +444,7 @@ export default function instanceExtension(
     )
   })
   async function start(
-    args: { home?: string; model?: string | null; userExtensions?: string },
+    args: { home?: string; model?: string | null },
     context: Context,
     prepare: () => Promise<{ cwd: string; project: string; conversationId?: ConversationId }>,
     output: (text: string) => void = () => {},
@@ -458,11 +453,10 @@ export default function instanceExtension(
     let pendingHome: string | undefined
     try {
       context.abortSignal?.throwIfAborted()
-      for (const key of ['home', 'userExtensions'] as const)
-        if (args[key] !== undefined && !isAbsolute(args[key]))
-          throw new Error(
-            `${key} must be an absolute path, got ${JSON.stringify(args[key])}: "~" is not expanded, so build it from $HOME`,
-          )
+      if (args.home !== undefined && !isAbsolute(args.home))
+        throw new Error(
+          `home must be an absolute path, got ${JSON.stringify(args.home)}: "~" is not expanded, so build it from $HOME`,
+        )
       if ([...instances.values()].filter(live).length + starts.pending >= 3)
         throw new Error('At most three instances may run at once')
       starts.pending++
@@ -504,8 +498,7 @@ export default function instanceExtension(
       if (args.home) await writeFile(join(home, 'instance-preserve'), '')
       const userHome = join(home, 'user')
       const reusedHomeAlreadyHasPrivateConfig = existsSync(userHome)
-      if (!reusedHomeAlreadyHasPrivateConfig)
-        await seedUserHome(host.userHome, userHome, args.userExtensions)
+      if (!reusedHomeAlreadyHasPrivateConfig) await seedUserHome(host.userHome, userHome)
       else
         for (const linked of ['.ultimate/extensions', '.pi'])
           if ((await lstat(join(userHome, linked)).catch(meansNone))?.isSymbolicLink())
@@ -696,14 +689,13 @@ export default function instanceExtension(
       defineTool({
         name: 'instance',
         description:
-          'Start, inspect logs, list or stop isolated standalone Ultimate test servers (maximum three). Defaults to the calling workspace; set subagent to preview an owned child worktree. model on start pins every agent to one provider/id, or null runs each on its own configured model; omitted, the instance.model setting applies. userExtensions on start is an absolute folder (such as a git worktree of ~/.ultimate/extensions) the preview copies as its user extensions instead of ~/.ultimate/extensions.',
+          'Start, inspect logs, list or stop isolated standalone Ultimate test servers (maximum three). Defaults to the calling workspace; set subagent to preview an owned child worktree. model on start pins every agent to one provider/id, or null runs each on its own configured model; omitted, the instance.model setting applies.',
         parameters: obj({
           action: strEnum(['start', 'stop', 'logs', 'list']),
           id: opt(str()),
           home: opt(str()),
           subagent: opt(int({ minimum: 1 })),
           model: opt(nullable(str({ pattern: '^[^/\\s]+/\\S+$' }))),
-          userExtensions: opt(str()),
         }),
         async execute(args, api, context) {
           try {
