@@ -26,12 +26,14 @@ export function backups(
         !spec ||
         !primary ||
         !backup ||
+        refName(backup) === refName(primary) ||
         agent.model?.provider !== primary.provider ||
         agent.model.modelId !== primary.modelId ||
         !hasLogin(host.modelRuntime.getAvailableSnapshot(), backup)
       )
         return false
       agent.model = backup
+      ;(await tx.doc(Family, id)).name = null
       const model = host.modelRuntime.getModel(backup.provider, backup.modelId)
       const thinking = spec.thinking ?? agent.thinkingLevel
       if (model && thinking) agent.thinkingLevel = clampThinkingLevel(model, thinking)

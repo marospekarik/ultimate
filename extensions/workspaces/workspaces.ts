@@ -677,8 +677,8 @@ export function workspaces(host: Host) {
     return kept
   }
   async function refuseLanderBypass(source: string, target: string) {
-    const { checks, push } = await landerSettings(host)
-    if (!checks?.length && !push) return
+    const { checks, push, pr } = await landerSettings(host)
+    if (!checks?.length && !push && !pr) return
     const project = await git(host.projectRoot, 'rev-parse', '--show-toplevel')
     if (source !== (await realpath(project))) return
     throw new Error(
@@ -779,10 +779,10 @@ export function workspaces(host: Host) {
       const { source, target } = index.items[String(id)]
       const idleReadBeforeWrites = await landerIdle(tx, index, source)
       const running = index.landers[source]
+      const live =
+        idleReadBeforeWrites || running === undefined ? undefined : await tx.task(running)
       const sleeping =
-        !idleReadBeforeWrites &&
-        running !== undefined &&
-        (await tx.task(running))?.state.status === 'sleeping'
+        live?.kind === PullRequestWait.definition.name || live?.state.status === 'sleeping'
           ? running
           : undefined
       const lander = await ensureLanderBeforeWrites(tx, index, source, path)

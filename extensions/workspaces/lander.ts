@@ -715,6 +715,8 @@ export function createLander(
 
   const endUntilNextPoll = async (tx: Tx, runtime: Runtime, source: string) => {
     const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+    if (index.queue.some((item) => item.source === source && item.state !== 'pr'))
+      return { status: 'running', checkpoint: { phase: 'next' } } as const
     index.landers[source] = await tx.createTask(
       PullRequestWait,
       { source, until: runtime.now() + pullRequestPollIntervalMs },
@@ -899,7 +901,7 @@ export function createLander(
             )
             if (!mergedBeforeChecks) {
               await step(run, 'preparing')
-              const base = await git(path, 'rev-parse', 'HEAD')
+              let base = await git(path, 'rev-parse', 'HEAD')
               if (
                 settings.push &&
                 (await remote(path, signal, 'ls-remote', settings.push, `refs/heads/${target}`))
@@ -927,6 +929,7 @@ export function createLander(
                   await step(run, `fetching ${name}/${branch}`)
                   await remote(path, signal, 'fetch', '-q', name, branch)
                   await git(path, 'checkout', '-q', '--detach', '--force', 'FETCH_HEAD')
+                  base = await git(path, 'rev-parse', 'HEAD')
                 } else
                   await step(
                     run,

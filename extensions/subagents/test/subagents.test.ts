@@ -213,6 +213,7 @@ async function fixture(
           metadata: Metadata,
           implement: services.implement,
           need,
+          want: services.want,
           notice: (message: string) => errors.push(message),
           onOpen: lifecycle.onOpen,
           emit,
