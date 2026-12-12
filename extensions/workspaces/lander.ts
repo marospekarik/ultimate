@@ -135,10 +135,7 @@ type Settings = {
 }
 const maxTargetMoveAttempts = 3
 type CheckLimits = { stall: Seconds; total: Seconds }
-const defaultCheckLimitsSeconds: CheckLimits = {
-  stall: 2 * 60,
-  total: 10 * 60,
-}
+const defaultCheckLimitsSeconds: CheckLimits = { stall: 2 * 60, total: 10 * 60 }
 export const limitsFor = (check: Check, limits: CheckLimits): CheckLimits =>
   check.timeout === undefined
     ? limits
@@ -228,11 +225,7 @@ export async function runLanderCheck(
     try {
       exit = await runGroup('/bin/bash', ['-c', command], {
         cwd: path,
-        env: {
-          ...process.env,
-          TMPDIR: tmp,
-          ...(base && { ULTIMATE_LANDER_BASE: base }),
-        },
+        env: { ...process.env, TMPDIR: tmp, ...(base && { ULTIMATE_LANDER_BASE: base }) },
         pidFile: join(pids, `${process.pid}-${randomUUID()}.pid`),
         signal,
         grace: 2000,
@@ -240,10 +233,7 @@ export async function runLanderCheck(
       })
     } catch (error) {
       context.abortSignal?.throwIfAborted()
-      return {
-        failure: `${output}\n${String(error)}`.trim(),
-        cause: String(error),
-      }
+      return { failure: `${output}\n${String(error)}`.trim(), cause: String(error) }
     }
     context.abortSignal?.throwIfAborted()
     if (stopped) return { ...report(stopped, 'Failed tests so far:'), timedOut: true }
@@ -255,29 +245,15 @@ export async function runLanderCheck(
   } finally {
     stallDeadline.cancel()
     cancelTotal()
-    await rm(tmp, {
-      recursive: true,
-      force: true,
-      maxRetries: 10,
-      retryDelay: 200,
-    }).catch(retriedLater)
+    await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(
+      retriedLater,
+    )
   }
 }
 
 type CheckRun =
-  | {
-      failure?: undefined
-      summary?: string
-      tail?: string
-      timedOut?: undefined
-    }
-  | {
-      failure: string
-      cause: string
-      summary?: undefined
-      tail?: undefined
-      timedOut?: boolean
-    }
+  | { failure?: undefined; summary?: string; tail?: string; timedOut?: undefined }
+  | { failure: string; cause: string; summary?: undefined; tail?: undefined; timedOut?: boolean }
 
 function createTempBeforeWatchdog(temp: string) {
   mkdirSync(temp, { recursive: true })
@@ -287,10 +263,7 @@ function createTempBeforeWatchdog(temp: string) {
 const parseCheck = (value: unknown): Check | undefined => {
   if (typeof value === 'string') return { command: value }
   if (!value || typeof value !== 'object') return undefined
-  const { command, timeout } = value as {
-    command?: unknown
-    timeout?: unknown
-  }
+  const { command, timeout } = value as { command?: unknown; timeout?: unknown }
   if (typeof command !== 'string') return undefined
   if (timeout === undefined) return { command }
   return typeof timeout === 'number' && timeout > 0 ? { command, timeout } : undefined
@@ -374,10 +347,7 @@ type CommittedDeliveryDecision = {
   concluded: boolean
   starter?: ConversationId
 }
-type ConcludedBranchRelease = {
-  phase: 'release'
-  conversationId: ConversationId
-}
+type ConcludedBranchRelease = { phase: 'release'; conversationId: ConversationId }
 
 type BranchReportHeldAsNote = ConversationId
 type UnderwayReportPhase = {
@@ -513,10 +483,7 @@ export function createLander(
         const subject = entry.subject ?? {}
         const commits = (outcome.commits ?? []).map((commit) => {
           const space = commit.indexOf(' ')
-          return {
-            sha: commit.slice(0, space),
-            subject: commit.slice(space + 1),
-          }
+          return { sha: commit.slice(0, space), subject: commit.slice(space + 1) }
         })
         await host.emit(tx, SubmissionLanded, {
           submission: id,
@@ -566,10 +533,7 @@ export function createLander(
           `${summary(run.entry.target, landed, landed.sha, ' locally')}\nPush failed: ${detail}`,
           { ...landedOutcome(landed), ...facts },
         )
-      : commitLandingOutcome(run, `was not landed: ${detail}`, {
-          outcome: 'failed',
-          ...facts,
-        })
+      : commitLandingOutcome(run, `was not landed: ${detail}`, { outcome: 'failed', ...facts })
   }
   const retry = (run: LandRun, retried = run.pushRetried) =>
     run.runtime.commit(
@@ -604,9 +568,7 @@ export function createLander(
     } catch (error) {
       if (run.runtime.signal.aborted) throw error
       if (!run.pushRetried) return { retry: retry(run, true) }
-      return {
-        retry: fail(run, `${settings.push} rejected the push`, failure(error)),
-      }
+      return { retry: fail(run, `${settings.push} rejected the push`, failure(error)) }
     }
   }
   const landedReport = async (run: LandRun, settings: Settings, landed: Landed, sha: string) => {
@@ -687,11 +649,7 @@ export function createLander(
         ? `cached (${age}) · ${cached.summary}`
         : `cached (${age})`
       await step(run, `checked: ${check.command}`, {
-        result: {
-          command: check.command,
-          result: 'passed',
-          summary: cachedSummary,
-        },
+        result: { command: check.command, result: 'passed', summary: cachedSummary },
         ran: { ms: 0 },
       })
       return run.runtime.memo<{ failure?: string }>(key, {}, run.context)
@@ -754,17 +712,11 @@ export function createLander(
           const entry = index.queue.find((item) => item.source === task.input.source)
           if (!entry) {
             delete index.landers[task.input.source]
-            return {
-              status: 'terminal',
-              outcome: { status: 'completed', result: null },
-            }
+            return { status: 'terminal', outcome: { status: 'completed', result: null } }
           }
           entry.state = 'landing'
           await log(tx, runtime.conversationId, entry, { step: 'started' })
-          return {
-            status: 'running',
-            checkpoint: { phase: 'land', id: entry.id, attempt: 1 },
-          }
+          return { status: 'running', checkpoint: { phase: 'land', id: entry.id, attempt: 1 } }
         }, context),
       land: async (task, runtime, context) => {
         const { id, attempt, pushRetried } = task.state.checkpoint
@@ -772,14 +724,7 @@ export function createLander(
         const index = (await runtime.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
         const entry = index.queue.find((item) => item.id === id)!
         const { source, target } = entry
-        const run: LandRun = {
-          id,
-          attempt,
-          pushRetried,
-          entry,
-          runtime,
-          context,
-        }
+        const run: LandRun = { id, attempt, pushRetried, entry, runtime, context }
         try {
           const settings = await landerSettings(host)
           const landingFromEarlierTask = entry.landed
@@ -800,10 +745,10 @@ export function createLander(
             context,
           )
           if (!checkedIntegration) {
-            let mergedBeforeChecks = await runtime.memo<{
-              base: string
-              sha: string
-            }>(`merged:${id}:${attempt}`, context)
+            let mergedBeforeChecks = await runtime.memo<{ base: string; sha: string }>(
+              `merged:${id}:${attempt}`,
+              context,
+            )
             const path = await resetTrackedIntegration(
               source,
               mergedBeforeChecks?.sha ?? (await git(source, 'rev-parse', `refs/heads/${target}`)),
@@ -969,10 +914,7 @@ export function createLander(
         const { id, conversationId, text, headline, outcome } = task.state.checkpoint
         const branch = conversationId
         const entry = { kind: LanderReportEntry.kind, data: { id, outcome } }
-        const next = {
-          status: 'running',
-          checkpoint: { phase: 'next' },
-        } as const
+        const next = { status: 'running', checkpoint: { phase: 'next' } } as const
         if (outcome.outcome === 'failed') {
           await (
             await runtime.conversation(branch, context)
@@ -995,10 +937,7 @@ export function createLander(
           {
             type: 'write',
             requestId: `lander:${id}`,
-            entry: {
-              ...entry,
-              model: [{ role: 'user', content: text, timestamp: Date.now() }],
-            },
+            entry: { ...entry, model: [{ role: 'user', content: text, timestamp: Date.now() }] },
           },
           context,
         )
@@ -1061,10 +1000,7 @@ export function createLander(
             await to.admit(tx, {
               type: 'write',
               requestId: `lander:${id}`,
-              entry: {
-                ...entry,
-                model: [{ role: 'user', content, timestamp: Date.now() }],
-              },
+              entry: { ...entry, model: [{ role: 'user', content, timestamp: Date.now() }] },
             })
           return {
             status: 'running',

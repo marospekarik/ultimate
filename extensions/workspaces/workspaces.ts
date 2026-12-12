@@ -56,13 +56,7 @@ export const Workspaces = defineDoc<WorkspaceIndex>({
   scope: 'conversation',
   history: 'latest',
   fork: 'initial',
-  initial: () => ({
-    items: {},
-    queue: [],
-    landers: {},
-    landerConversations: {},
-    results: {},
-  }),
+  initial: () => ({ items: {}, queue: [], landers: {}, landerConversations: {}, results: {} }),
 })
 export async function landingPending(tx: Tx, id: ConversationId) {
   const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
@@ -156,12 +150,7 @@ const workHeldByRegisteredCheckout = (
   registered
     ? workLostWithCheckout(workspace).then(
         (work) => ({ id, ...work }),
-        (error: unknown) => ({
-          id,
-          uncommitted: 0,
-          unlanded: 0,
-          reason: failure(error),
-        }),
+        (error: unknown) => ({ id, uncommitted: 0, unlanded: 0, reason: failure(error) }),
       )
     : Promise.resolve({ id, uncommitted: 0, unlanded: 0 })
 async function listedBySource(workspace: WorkspaceIndex['items'][string]) {
@@ -246,10 +235,7 @@ export function workspaces(host: Host) {
           type: 'input',
           requestId: `landed-open:${open.submission}`,
           whenBusy: 'followUp',
-          entry: {
-            kind: StillOpenEntry.kind,
-            data: { id, submission: open.submission },
-          },
+          entry: { kind: StillOpenEntry.kind, data: { id, submission: open.submission } },
           content: `Landed branch #${id} is still open: its submission ${open.submission} landed, and its run ended with work still under way (a subagent, a reply it waits for or a background command). It concludes itself if a later run ends with nothing under way; conclude it now if that work no longer matters.`,
         })
         open.escalated = true
@@ -409,10 +395,7 @@ export function workspaces(host: Host) {
           await runtime.commit(async (tx) => {
             ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(task.input.id)].state =
               'ready'
-            return {
-              status: 'terminal',
-              outcome: { status: 'completed', result: null },
-            }
+            return { status: 'terminal', outcome: { status: 'completed', result: null } }
           }, context)
         } catch (error) {
           if (runtime.signal.aborted) throw error
@@ -447,10 +430,7 @@ export function workspaces(host: Host) {
             ]
             saved.state = 'failed'
             saved.error = (error instanceof Error ? error.message : String(error)).slice(-4000)
-            return {
-              status: 'terminal',
-              outcome: { status: 'completed', result: null },
-            }
+            return { status: 'terminal', outcome: { status: 'completed', result: null } }
           }, context)
         }
       },
@@ -598,12 +578,7 @@ export function workspaces(host: Host) {
         if (signal?.aborted) return
         const workspace = (await get(id, context))!
         if (workspace.state === 'preparing') {
-          kept.push({
-            id,
-            uncommitted: 0,
-            unlanded: 0,
-            busy: 'Workspace is preparing',
-          })
+          kept.push({ id, uncommitted: 0, unlanded: 0, busy: 'Workspace is preparing' })
           return
         }
         const checkout = await recordedCheckout(id, context)
@@ -685,15 +660,9 @@ export function workspaces(host: Host) {
         const record = (await listWorktrees(source)).find((tree) => tree.path === path)
         if (!record) return
         const { branch } = record
-        const work = await workLostWithCheckout({
-          path,
-          branch: branch ?? '',
-          target,
-        }).catch((error: unknown) => ({
-          uncommitted: 0,
-          unlanded: 0,
-          reason: failure(error),
-        }))
+        const work = await workLostWithCheckout({ path, branch: branch ?? '', target }).catch(
+          (error: unknown) => ({ uncommitted: 0, unlanded: 0, reason: failure(error) }),
+        )
         if (work.uncommitted || work.unlanded || work.reason) {
           kept.push(path)
           return
@@ -917,11 +886,7 @@ export function workspaces(host: Host) {
           await tx.createTask(
             Preparation,
             { id, reset: true, preserve },
-            {
-              conversationId: id,
-              ownership: { kind: 'conversation' },
-              background: true,
-            },
+            { conversationId: id, ownership: { kind: 'conversation' }, background: true },
           )
           return false
         }, context)
@@ -944,11 +909,7 @@ export function workspaces(host: Host) {
       async (tx) =>
         (
           await tx.scanTasks(
-            {
-              conversationId: id,
-              kind: Preparation.definition.name,
-              order: 'descending',
-            },
+            { conversationId: id, kind: Preparation.definition.name, order: 'descending' },
             1,
           )
         ).items[0],
@@ -1008,11 +969,7 @@ export function workspaces(host: Host) {
       await tx.createTask(
         Preparation,
         { id },
-        {
-          conversationId: id,
-          ownership: { kind: 'conversation' },
-          background: true,
-        },
+        { conversationId: id, ownership: { kind: 'conversation' }, background: true },
       )
       return index.items[String(id)]
     },

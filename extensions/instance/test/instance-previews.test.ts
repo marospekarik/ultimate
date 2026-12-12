@@ -60,9 +60,7 @@ it('previews the nearest owner worktree of a subagent, else the host checkout', 
         }),
     }),
   }
-  const workspaces = {
-    get: async (id: ConversationId) => (id === 10 ? branch : undefined),
-  }
+  const workspaces = { get: async (id: ConversationId) => (id === 10 ? branch : undefined) }
   const resolve = (id: number) =>
     previewWorkspace(host as never, workspaces as never, id as ConversationId, BACKGROUND_CONTEXT)
   expect(await resolve(11)).toBe(branch)
@@ -164,10 +162,7 @@ it("refreshes a preview's model catalogs into its own copy of the user's cache",
 
   await seedUserHome(user, copy)
   vi.stubEnv('ULTIMATE_USER_HOME', copy)
-  const { modelRuntime } = await prepareHarness({
-    ultimateRoot: root,
-    home: join(root, 'home'),
-  })
+  const { modelRuntime } = await prepareHarness({ ultimateRoot: root, home: join(root, 'home') })
   modelRuntime.registerNativeProvider({
     ...fauxProvider().provider,
     id: 'catalog',
@@ -266,10 +261,7 @@ it("copies the user's personal instructions into a preview without leaking write
 
   await seedUserHome(user, copy)
 
-  const loaded = loadProjectContextFiles({
-    cwd: project,
-    agentDir: join(copy, '.ultimate'),
-  })
+  const loaded = loadProjectContextFiles({ cwd: project, agentDir: join(copy, '.ultimate') })
   expect(loaded[0]).toEqual({
     path: join(copy, '.ultimate/AGENTS.md'),
     content: 'Never print secrets.\n',

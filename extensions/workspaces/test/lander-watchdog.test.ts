@@ -7,9 +7,7 @@ import { context } from '../../../server/harness.ts'
 import { runGroup } from '../../../lib/process-group.ts'
 import { landerSettings, limitsFor, runLanderCheck as run } from '../lander.ts'
 
-vi.mock('../../../lib/process-group.ts', () => ({
-  runGroup: vi.fn<typeof runGroup>(),
-}))
+vi.mock('../../../lib/process-group.ts', () => ({ runGroup: vi.fn<typeof runGroup>() }))
 const runLanderCheck = (
   path: string,
   command: string,
@@ -30,9 +28,7 @@ function hanging(outputEvery?: number, line = 'progress\n') {
     // Like runGroup, a signal that aborted before the start stops the run at once.
     if (!options.signal!.aborted)
       await new Promise<void>((resolve) =>
-        options.signal!.addEventListener('abort', () => resolve(), {
-          once: true,
-        }),
+        options.signal!.addEventListener('abort', () => resolve(), { once: true }),
       )
     clearInterval(timer)
     return { code: 137, outOfMemory: false }
@@ -81,16 +77,11 @@ it('stops the total clock while the check waits in a queue', async () => {
     options.onOutput('Waiting for the whole test run of pid 1 to finish.\n')
     setTimeout(() => options.onOutput('Took the whole test run lock.\n'), 100)
     await new Promise<void>((resolve) =>
-      options.signal!.addEventListener('abort', () => resolve(), {
-        once: true,
-      }),
+      options.signal!.addEventListener('abort', () => resolve(), { once: true }),
     )
     return { code: 137, outOfMemory: false }
   })
-  const ran = runLanderCheck('.', 'pnpm test', context, {
-    stall: 1,
-    total: 0.03,
-  })
+  const ran = runLanderCheck('.', 'pnpm test', context, { stall: 1, total: 0.03 })
   await vi.advanceTimersByTimeAsync(130)
   expect((await ran).failure).toMatch(/^Timed out after 30ms\n.*\nTook the whole test run lock\.$/)
 })
@@ -101,10 +92,7 @@ it('names the tests that failed before the watchdog fired, even when they left t
     ' \u001b[31mFAIL\u001b[39m  test/cloud-lease.test.ts > hangs on a lease\n' +
       'noise\n'.repeat(600),
   )
-  const ran = runLanderCheck('.', 'pnpm test', context, {
-    stall: 1,
-    total: 0.05,
-  })
+  const ran = runLanderCheck('.', 'pnpm test', context, { stall: 1, total: 0.05 })
   await vi.advanceTimersByTimeAsync(50)
   const failure = (await ran).failure!
   expect(failure).toMatch(
@@ -141,18 +129,11 @@ it("takes a person's landers entry for the project over the committed lander key
   await mkdir(join(userHome, '.ultimate'))
   await writeFile(
     join(userHome, '.ultimate/settings.json'),
-    JSON.stringify({
-      landers: {
-        '/project': { push: 'fork' },
-        '/other': { checks: ['other'] },
-      },
-    }),
+    JSON.stringify({ landers: { '/project': { push: 'fork' }, '/other': { checks: ['other'] } } }),
   )
   expect(
     await landerSettings({
-      projectSettings: async () => ({
-        lander: { checks: ['pnpm check'], push: 'origin' },
-      }),
+      projectSettings: async () => ({ lander: { checks: ['pnpm check'], push: 'origin' } }),
       userHome,
       projectRoot: '/project',
     }),

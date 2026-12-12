@@ -447,11 +447,7 @@ export default function instanceExtension(
   async function start(
     args: { home?: string; model?: string | null; userExtensions?: string },
     context: Context,
-    prepare: () => Promise<{
-      cwd: string
-      project: string
-      conversationId?: ConversationId
-    }>,
+    prepare: () => Promise<{ cwd: string; project: string; conversationId?: ConversationId }>,
     output: (text: string) => void = () => {},
   ) {
     let reserved = false
@@ -588,9 +584,7 @@ export default function instanceExtension(
         child.on('exit', () => reject(notReady()))
         const signal = context.abortSignal
         if (signal?.aborted) reject(signal.reason)
-        signal?.addEventListener('abort', () => reject(signal.reason), {
-          once: true,
-        })
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
       })
       child.stderr?.on('data', append)
       try {
@@ -731,10 +725,7 @@ export default function instanceExtension(
             }
             return { output: [{ type: 'text', text: JSON.stringify(result) }] }
           } catch (error) {
-            return {
-              isError: true,
-              output: [{ type: 'text', text: String(error) }],
-            }
+            return { isError: true, output: [{ type: 'text', text: String(error) }] }
           }
         },
       }),
