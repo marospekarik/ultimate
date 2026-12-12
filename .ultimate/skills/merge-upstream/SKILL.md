@@ -1,13 +1,13 @@
 ---
 name: merge-upstream
-description: Merge origin/main into this checkout's diverged main when Update now predicts conflicts (the user pressed Update with @ultimate). Use in the merge branch @ultimate starts for it.
+description: Merge origin/main into this checkout's diverged main (the user pressed Update with @ultimate). Use in the merge branch @ultimate starts for it.
 ---
 
 # Merge upstream into a diverged main
 
 This checkout keeps commits of its own on `main` and has no push access to `origin`, so upstream arrives by merge.
-**Update now** already merges by itself when `git merge-tree` predicts no conflict. You are here because it predicted
-some.
+**Update now** refuses a diverged clone and offers **Update with @ultimate**, which starts this branch
+(`extensions/update/README.md`, "Updating with @ultimate").
 
 ## Keep your context small
 
@@ -44,7 +44,7 @@ cost (#85440: 95 calls growing to 157k tokens took 17% of a Claude 5 h window).
    - **Upstream solved the same problem we solved locally** (for example its #116 against our person-wins families, or
      its push `sw.js` against our caching worker): take upstream's version, remove our now-dead code and every leftover
      reference to it (`rg` the names), and say what was dropped.
-   - **Our feature does not exist upstream** (for example the smart merge in `extensions/update`): keep it and adapt it to
+   - **Our feature does not exist upstream** (for example the lander's PR mode in `extensions/workspaces`): keep it and adapt it to
      upstream's new API, so both changes survive. Don't revive an API upstream removed.
    - **Moved files** (for example tests moving into `extensions/<name>/test/`): follow upstream's layout, carry our extra
      cases into the new place, and leave nothing behind at the old path.
