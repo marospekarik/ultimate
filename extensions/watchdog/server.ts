@@ -22,6 +22,7 @@ import {
 } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { rateLimited } from '../../lib/rate-limit.ts'
+import { Backups } from '../models/api.ts'
 import { expiredCredential } from '../../lib/expired-credential.ts'
 import { Messages } from '../messages/api.ts'
 import type { Message } from '../messages/api.ts'
@@ -500,10 +501,14 @@ export default function watchdog(host: ExtensionHost, wake: Wake = createWake())
       const cutOffBySleep =
         providerError &&
         wake.asleep(Math.max(task.startedAt ?? end, end - SLEEP_CUTS_OFF_WITHIN_MS), end)
-      const { retries, previous } = await continuedFrom(tx, recipient, runInputs)
-      const { hint, temporary }: { hint?: string; temporary: boolean } = cutOffBySleep
-        ? { temporary: true }
-        : (repeatedStall(error, previous) ?? diagnose(error, info.assistant))
+      const switched = await host.want(Backups)?.switchOnFailure(tx, child.id, error)
+      const { retries, previous } = switched
+        ? { retries: 0, previous: undefined }
+        : await continuedFrom(tx, recipient, runInputs)
+      const { hint, temporary }: { hint?: string; temporary: boolean } =
+        switched || cutOffBySleep
+          ? { temporary: true }
+          : (repeatedStall(error, previous) ?? diagnose(error, info.assistant))
       await tx.createTask(
         Watchdog,
         {
@@ -517,7 +522,7 @@ export default function watchdog(host: ExtensionHost, wake: Wake = createWake())
           retried: retries > 0,
           retries,
           temporary,
-          until: end + retryDelay(retries),
+          until: switched ? end : end + retryDelay(retries),
           ...(cutOffBySleep ? { cutOffBySleep: true as const } : {}),
         },
         { conversationId: recipient, ownership: { kind: 'conversation' }, background: true },

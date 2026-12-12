@@ -12,7 +12,7 @@ import {
 } from '@earendil-works/pi-durable'
 import type { ActionContext } from '../../server/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { Family, LoginChanged } from './api.ts'
+import { Backups, Family, LoginChanged } from './api.ts'
 import { implementAction } from '../../lib/actions.ts'
 import type { ActionInput } from '../../lib/actions.ts'
 import {
@@ -30,6 +30,7 @@ import {
 import type { SaveFamilies } from './refs.ts'
 import { DEFAULT_FAMILY } from '../../lib/families.shared.ts'
 import { familiesView, saveFamilies, setDefault } from './families.ts'
+import { backups } from './backup.ts'
 import { checkLogin, fallback, loginChecks as newLoginChecks } from './fallback.ts'
 import { inProcess } from '../../lib/errors.shared.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
@@ -255,6 +256,7 @@ export const actions = {
 
 export default function models(host: ExtensionHost) {
   const live = liveFlows(host)
+  host.implement(Backups, backups(host))
   const loginChecks = host.resource('models.login-checks', newLoginChecks)
   host.onOpen(async () => {
     await host.harness().commit(async (tx) => {

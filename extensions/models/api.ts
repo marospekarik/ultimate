@@ -1,6 +1,7 @@
 /**
  * Models: the model and thinking pickers and provider logins in the composer, and the `models.pin` point through which
- * a conversation whose model lost its login finds its definition's model. Core tier.
+ * a conversation whose model lost its login finds its definition's model, and the family backups a conversation moves
+ * to when its provider's usage runs out. Core tier.
  */
 import { defineDoc } from '@earendil-works/pi-durable'
 import type { ConversationId, Tx } from '@earendil-works/pi-durable'
@@ -32,4 +33,15 @@ export type PinService = {
  * it falls back to the default model. Subagents provides it (it records which definition a conversation runs as).
  */
 export const Pin = defineApi<PinService>()('models.pin')
+
+export type BackupsService = {
+  /**
+   * Called inside the commit that handles a failed run of conversation `id` with `error`. When the error is a usage
+   * limit and the conversation runs its family's model, moves it to the family's `backup` model if that has a login.
+   * True when it moved; the caller then continues the run.
+   */
+  switchOnFailure(tx: Tx, id: ConversationId, error: string): Promise<boolean>
+}
+/** Family backups on usage limits. */
+export const Backups = defineApi<BackupsService>()('models.backups')
 export const tier = 'core'

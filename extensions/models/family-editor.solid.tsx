@@ -34,7 +34,12 @@ const control =
   'h-7 w-full min-w-0 rounded-md border border-border/80 bg-background px-2 font-mono text-[0.7188rem] outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40'
 
 type Spec = SaveFamilies['families'][string]
-const specOf = ({ model, thinking, color }: FamilyView): Spec => ({ model, thinking, color })
+const specOf = ({ model, backup, thinking, color }: FamilyView): Spec => ({
+  model,
+  backup,
+  thinking,
+  color,
+})
 const specsOf = (view: FamiliesView) =>
   Object.fromEntries(view.families.map((family) => [family.name, specOf(family)]))
 const assignmentsOf = (view: FamiliesView) =>
@@ -171,6 +176,15 @@ function FamilyForm(props: { family: FamilyView; view: FamiliesView; close: () =
             what runs on it takes the default model until there is one.
           </p>
         </Show>
+      </div>
+      <div class="flex flex-col gap-1">
+        <div class="section-label">Backup model</div>
+        <ModelSelect
+          class={control}
+          name={`${name()} family backup`}
+          onChange={(next) => set({ backup: next })}
+          value={draft().backup}
+        />
       </div>
       <div class="flex flex-col gap-1">
         <div class="section-label">Thinking</div>
