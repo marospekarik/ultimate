@@ -118,7 +118,7 @@ export async function seedUserHome(from: string, to: string, userExtensions?: st
   const target = join(staging, '.ultimate')
   try {
     await mkdir(target, { mode: 0o700 })
-    if (userExtensions && !(await lstat(userExtensions).catch(meansNone))?.isDirectory())
+    if (userExtensions && !(await stat(userExtensions).catch(meansNone))?.isDirectory())
       throw new Error(
         `userExtensions ${userExtensions} is not a folder: pass an existing absolute folder`,
       )
