@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import { mkdir, writeFile } from 'node:fs/promises'
+import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import mcp, { actions, secrets } from '../server.ts'
@@ -328,4 +329,41 @@ it('declares each ${NAME} of the configured servers as a secret, missing until i
 
   await writeSecret(root, 'CF_ACCESS_CLIENT_ID', 'id')
   expect(await list()).toMatchObject([{ name: 'CF_ACCESS_CLIENT_ID', set: true }])
+})
+
+it('leaves out a server that ~/.ultimate/mcp.json switches off or pins to another project', async () => {
+  const root = await temp()
+  cleanup.push(() => removeTemp(root))
+  await mkdir(join(root, '.ultimate'), { recursive: true })
+  const entry = { url: 'http://127.0.0.1:1/mcp' }
+  await writeFile(
+    join(root, '.ultimate/settings.json'),
+    JSON.stringify({ mcpServers: { plain: entry, off: entry, elsewhere: entry, here: entry } }),
+  )
+  const names = async () => {
+    const host = createTestExtensionHost({
+      userHome: root,
+      projectRoot: root,
+      projectSettings: async () => ({}),
+      onOpen: () => undefined,
+      onClose: () => undefined,
+    })
+    await mcp(host)
+    return (actions.status(null, { host } as never) as unknown as McpServerStatus[]).map(
+      (server) => server.name,
+    )
+  }
+  expect(await names()).toEqual(['plain', 'off', 'elsewhere', 'here'])
+  const real = realpathSync(root)
+  await writeFile(
+    join(root, '.ultimate/mcp.json'),
+    JSON.stringify({
+      servers: {
+        off: { off: [real] },
+        elsewhere: { only: ['/somewhere/else'] },
+        here: { only: [real] },
+      },
+    }),
+  )
+  expect(await names()).toEqual(['plain', 'here'])
 })
