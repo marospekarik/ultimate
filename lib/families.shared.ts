@@ -2,7 +2,12 @@ import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
 
 export type ModelRef = { provider: string; modelId: string }
 
-export type FamilySpec = { model?: string; thinking?: ModelThinkingLevel; color?: string }
+export type FamilySpec = {
+  model?: string
+  backup?: string
+  thinking?: ModelThinkingLevel
+  color?: string
+}
 
 export type Families = {
   families: Record<string, FamilySpec & { color: string }>
@@ -73,9 +78,11 @@ export function parseFamilies(value: unknown): {
     if (!isFamilyName(name))
       throw new Error(`modelFamilies.families.${name}: lowercase letters, digits and - only`)
     if (!isObject(spec)) throw new Error(`modelFamilies.families.${name} must be an object`)
-    const { model, thinking, color } = spec
+    const { model, backup, thinking, color } = spec
     if (model !== undefined && (typeof model !== 'string' || !isRef(model)))
       throw new Error(`modelFamilies.families.${name}.model must be "provider/id"`)
+    if (backup !== undefined && (typeof backup !== 'string' || !isRef(backup)))
+      throw new Error(`modelFamilies.families.${name}.backup must be "provider/id"`)
     if (thinking !== undefined && (typeof thinking !== 'string' || !levels.has(thinking)))
       throw new Error(
         `modelFamilies.families.${name}.thinking must be one of ${[...levels].join(', ')}`,
@@ -86,6 +93,7 @@ export function parseFamilies(value: unknown): {
       )
     families[name] = {
       ...(model ? { model } : {}),
+      ...(backup ? { backup } : {}),
       ...(thinking ? { thinking: thinking as ModelThinkingLevel } : {}),
       ...(color ? { color } : {}),
     }

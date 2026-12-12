@@ -11,6 +11,7 @@ const switchedTo: Record<Exclude<Fallback['reason'], 'none'>, string> = {
   same: 'the same model through another login',
   pin: 'the model its agent definition pins',
   default: 'the default model',
+  limit: 'its family’s backup model, because its usage limit is reached',
 }
 
 const providerOf = (data: Fallback) => data.from.split('/')[0]
@@ -18,6 +19,8 @@ const providerOf = (data: Fallback) => data.from.split('/')[0]
 function explanation(data: Fallback) {
   const provider = providerOf(data)
   const { reason } = data
+  if (reason === 'limit')
+    return `${provider} hit its usage limit, so this conversation now runs on ${switchedTo.limit}.`
   return reason !== 'none'
     ? `${provider} has no login here, so this conversation now runs on ${switchedTo[reason]}.`
     : `${provider} has no login here, and no subscription login can take over, so this conversation keeps its model and its requests fail until you log in to ${provider}.`

@@ -43,10 +43,14 @@ export const RefreshCatalogAction = actionRef<null, { errors: Record<string, str
 
 /**
  * A `models.fallback` entry: the conversation's model (`provider/id`) had no login here, so its next run switched to
- * `to`: the same model on another provider, its definition's pin or the default model. Without `to` nothing could
+ * `to`: the same model on another provider, its definition's pin, the default model or (`limit`) its family's backup after a usage limit. Without `to` nothing could
  * replace it (or only a pay-per-token login could replace a subscription), so it kept its model and needs the user.
  */
-export type Fallback = { from: string; to?: string; reason: 'same' | 'pin' | 'default' | 'none' }
+export type Fallback = {
+  from: string
+  to?: string
+  reason: 'same' | 'pin' | 'default' | 'limit' | 'none'
+}
 
 /**
  * A login or logout of model provider `provider` completed through Ultimate; react to it to drop what you knew about
@@ -70,6 +74,8 @@ export type FamilyView = {
   color: string
   /** `provider/id`; unset for a default family that follows Pi's default model (`follows`). */
   model?: string
+  /** `provider/id` its conversations move to when the model's provider hits a usage limit. */
+  backup?: string
   thinking?: ModelThinkingLevel
   /** Pi's default model and thinking, which a default family without its own runs. */
   follows?: string
@@ -113,7 +119,10 @@ export type FamiliesView = {
 export const FamiliesAction = actionRef<null, FamiliesView>('models', 'families')
 
 export type SaveFamilies = {
-  families: Record<string, { model?: string; thinking?: ModelThinkingLevel; color: string }>
+  families: Record<
+    string,
+    { model?: string; backup?: string; thinking?: ModelThinkingLevel; color: string }
+  >
   /** Which family each feature (`summaries`, `preview`) runs on; agents keep theirs in their definitions. */
   assign: Record<string, string>
   /** Features whose user-settings pin (`summaryModel`, `instance.model`) a family replaces. */
