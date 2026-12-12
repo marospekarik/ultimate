@@ -1,4 +1,4 @@
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { map, obj, opt, str, unknown } from '@earendil-works/pi-schema'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
@@ -17,6 +17,8 @@ import type { Tool } from '@earendil-works/pi-mcp'
 import { implementAction } from '../../lib/actions.ts'
 import { readSecret } from '../../lib/secrets.ts'
 import { retryAfter, type Cancel } from '../../lib/timers.shared.ts'
+import { readJson } from '../../lib/json-file.ts'
+import { decisionRoot } from '../../lib/project-setup.ts'
 import { readSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { ExtensionAction } from '../../server/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -115,7 +117,20 @@ const redact = (server: Server, error: unknown) =>
     error instanceof Error ? error.message : String(error),
   )
 
+type Choice = { only?: string[]; off?: string[] }
+
+const enabledIn = (choice: Choice, project: string) =>
+  choice.only ? choice.only.includes(project) : !choice.off?.includes(project)
+
 async function configured(host: ExtensionHost) {
+  const choices =
+    (
+      await readJson<{ servers?: Record<string, Choice> }>(
+        join(host.userHome, '.ultimate/mcp.json'),
+        {},
+      )
+    ).servers ?? {}
+  const project = decisionRoot(host.projectRoot)
   const layers: [McpServerStatus['source'], JsonObject][] = [
     ['user', await readSettings(userSettingsPath(host.userHome))],
     ['project', await host.projectSettings()],
@@ -128,6 +143,7 @@ async function configured(host: ExtensionHost) {
     for (const [name, value] of Object.entries(entries)) {
       servers.delete(name)
       if (isObject(value) && value.disabled === true) continue
+      if (!enabledIn(choices[name] ?? {}, project)) continue
       const entry = entryOf(value)
       servers.set(name, {
         name,
