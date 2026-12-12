@@ -3,7 +3,7 @@ import type { Context } from '@earendil-works/chord/context'
 import { defineDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { Standing } from '../subagents/api.ts'
-import { AskedCalls, Messages, MessageSent } from './api.ts'
+import { Messages, MessageSent } from './api.ts'
 import type { Message, Question } from './api.ts'
 import type { Via } from './refs.ts'
 import { checkQuestions, gist, openQuestion } from './questions.ts'
@@ -12,8 +12,8 @@ import { UserInputEvent, writerOf } from '../../shared/events.ts'
 import type { Device } from '../../shared/events.ts'
 import { resolveImages } from '../../lib/images.ts'
 import type { ImagesRef } from '../../lib/images.ts'
-import { append } from './log.ts'
-import { isFront, parentOf, resolveRecipient, senderName, starterOf } from './addresses.ts'
+import { append, ConversationRequestReceipts } from './log.ts'
+import { actsFor, ownerOf, parentOf, resolveRecipient, senderName, starterOf } from './addresses.ts'
 import { delivery } from './delivery.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
@@ -22,16 +22,6 @@ const AtomicallyCommittedCallReceipts = defineDoc<{ ids: Record<string, number> 
   checkpointWhen: checkpointEvery(100),
   version: 1,
   scope: 'task',
-  initial: () => ({ ids: {} }),
-})
-
-const ConversationRequestReceipts = defineDoc<{ ids: Record<string, number> }>({
-  kind: 'board.requests',
-  checkpointWhen: checkpointEvery(100),
-  version: 1,
-  scope: 'conversation',
-  history: 'latest',
-  fork: 'initial',
   initial: () => ({ ids: {} }),
 })
 
@@ -73,6 +63,7 @@ export async function send(
     note?: boolean
     device?: Device
     via?: Via
+    answeredIn?: ConversationId
     report?: boolean
     routed?: EntryId
     stillReports?: (tx: Tx) => Promise<boolean>
@@ -89,7 +80,6 @@ export async function send(
   }
   const standing = await host.harness().snapshot(Standing, ROOT_CONVERSATION_ID, ctx)
   const primaryId = standing?.ultimate
-  const front = from !== primaryId && (await isFront(host, standing, from, ctx))
 
   const parent = from === 'user' ? undefined : await parentOf(host, from, ctx)
   const starter = parent ?? (await starterOf(host, from, ctx))
@@ -105,8 +95,8 @@ export async function send(
     throw new Error(
       `Subagents report to the conversation that started them: message only #${parent}. Your final answer reaches it anyway.`,
     )
-  const to = await resolveRecipient(host, input.to, from, ctx)
-  const settler = via ? await senderName(host, via.conversation, ctx) : undefined
+  const addressed = await resolveRecipient(host, input.to, from, ctx)
+  const to = typeof addressed === 'number' ? await ownerOf(host, addressed, ctx) : addressed
   const toOwnSubagent =
     from !== 'user' && typeof to === 'number' && (await parentOf(host, to, ctx)) === from
   if (input.reply === true && from !== 'user' && to !== 'user')
@@ -115,9 +105,9 @@ export async function send(
     )
   const steer =
     input.steer ??
-    (answerId !== undefined || (from !== 'user' && (from === primaryId || front || toOwnSubagent)))
+    (answerId !== undefined || (from !== 'user' && (from === primaryId || toOwnSubagent)))
   const fromLabel = via
-    ? `user (settled for them by ${settler}, from what they said in its chat)`
+    ? `user (settled for them by @ultimate, from what they said in its chat)`
     : await senderName(host, from, ctx)
   const toLabel = await senderName(host, to, ctx)
   const branchStarter = from === 'user' ? await starterOf(host, to, ctx) : starter
@@ -125,8 +115,11 @@ export async function send(
     branchStarter !== undefined && Object.values(standing ?? {}).includes(branchStarter)
       ? branchStarter
       : primaryId
-  const watcher =
-    watcherId === undefined ? undefined : await host.harness().conversation(watcherId, ctx)
+  const noteTo =
+    options.answeredIn !== undefined && (await actsFor(host, options.answeredIn, ctx)) === watcherId
+      ? options.answeredIn
+      : watcherId
+  const watcher = noteTo === undefined ? undefined : await host.harness().conversation(noteTo, ctx)
   return host.harness().commit(async (tx) => {
     const receipt =
       taskId === undefined ? undefined : await tx.doc(AtomicallyCommittedCallReceipts, taskId)
@@ -186,8 +179,6 @@ export async function send(
       ...(via ? { via } : {}),
       ...(from === 'user' && !via && device ? writerOf(device) : {}),
     })
-    if (to === 'user' && message.reply && typeof from === 'number' && callId !== undefined)
-      (await tx.doc(AskedCalls, from)).calls.push(callId)
     const askerKeepsOneCard =
       to === 'user' &&
       message.reply &&
@@ -200,10 +191,9 @@ export async function send(
           m.closed = { replacedBy: message.id }
         }
     if (watcherId !== undefined) {
-      const asked =
-        to === 'user' && message.reply && from !== watcherId && !front && typeof from === 'number'
+      const asked = to === 'user' && message.reply && from !== watcherId && typeof from === 'number'
       const answered =
-        from === 'user' && answerId !== undefined && typeof to === 'number' && to !== watcherId
+        from === 'user' && answerId !== undefined && typeof to === 'number' && to !== noteTo
       const notification = asked
         ? {
             kind: 'board.asked' as const,
@@ -231,7 +221,7 @@ export async function send(
                     }),
               },
               content: via
-                ? `${via.conversation === watcherId ? 'You' : settler} settled #${to}'s questions (message ${answerId}) for the user${input.dismiss ? ', closed without an answer' : ''}.`
+                ? `${watcherId === primaryId ? 'You' : '@ultimate'} settled #${to}'s questions (message ${answerId}) for the user${input.dismiss ? ', closed without an answer' : ''}.`
                 : input.dismiss
                   ? `The user dismissed #${to}'s questions (message ${answerId}).`
                   : `The user answered #${to}'s questions (message ${answerId}):\n${input.text}`,

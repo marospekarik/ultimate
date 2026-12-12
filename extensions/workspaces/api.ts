@@ -11,8 +11,6 @@ import type { Workspaces, workspaces } from './workspaces.ts'
 type Implementation = ReturnType<typeof workspaces>
 
 export type WorkspaceService = {
-  /** Run writes to one source checkout one at a time: the queue the lander's own fast-forwards hold. */
-  serialize<T>(source: string, operation: () => Promise<T>): Promise<T>
   /** The worktree of conversation `id` (path, branch, target, state), or undefined when it has none. */
   get: Implementation['get']
   /** Give conversation `id` a new worktree of `cwd`'s repository inside `tx`; throws when `cwd` cannot be isolated. */
@@ -27,7 +25,7 @@ export type WorkspaceService = {
   release: Implementation['release']
   /**
    * After a run of `id` ends, while `current(tx)` holds (no newer run took over): a branch that landed while busy is
-   * concluded now when nothing is under way; when only its own work (a reply, a subagent, a notify, a background command) remains, its starter
+   * concluded now when nothing is under way; when only its own work (a reply, a subagent, a background command) remains, its starter
    * wakes once with a `workspaces.still-open` input. A new run or queued input defers to that run's end.
    */
   settleLanded: Implementation['settleLanded']
@@ -37,31 +35,11 @@ export type WorkspaceService = {
   doc: typeof Workspaces
   /** Inside `tx`, check for a queue entry for `id` or a nonterminal lander in its `report` phase for `id`. */
   landingPending(tx: Tx, id: ConversationId): Promise<boolean>
-  /** The remote the lander pushes the target branch to, from the user's `landers` settings; undefined when none or in a preview. */
-  pushRemote(): Promise<string | undefined>
-  /** In `tx`, the lander's open pull requests (queue entries in state `pr`), detached, for a new chapter to carry. */
-  openPullRequests: Implementation['openPullRequests']
-  /**
-   * In `tx`, queue open pull requests read from chapter `chapter` and keep polling them here; their outcome goes to
-   * `to` as an input, since their branches stay in that chapter. Entries already queued are skipped. It writes only
-   * the index document; call `pollCarried` after the commit to start their lander.
-   */
-  carryPullRequests: Implementation['carryPullRequests']
-  /** Stand the project's lander and start it for queued entries that have none, such as carried pull requests. */
-  pollCarried: Implementation['pollCarried']
-  /** Make the project folder a Git repository with a first commit, so worktrees and landing work. */
-  setupGit(): Promise<void>
 }
 /** Worktrees and landing; core, so `need` it. */
 export const WorkspacesApi = defineApi<WorkspaceService>()('workspaces')
 
-export {
-  CheckRan,
-  SubmissionFailed,
-  SubmissionQueued,
-  SubmissionLanded,
-  LanderReportEntry,
-} from './refs.ts'
+export { CheckRan, SubmissionFailed, SubmissionLanded, LanderReportEntry } from './refs.ts'
 export type { LandedData } from './refs.ts'
 export type BranchesService = {
   /** The conversation that started branch `id`, which hears that its submission landed. */
@@ -71,4 +49,41 @@ export type BranchesService = {
 }
 /** What a landing asks about the branch it landed; messages provides it. `want` it. */
 export const Branches = defineApi<BranchesService>()('workspaces.branches')
+export type CachedCheckPass = {
+  /** When the cached check passed, in Unix milliseconds. */
+  at: number
+  /** The cached check's last non-empty output line, when it printed one. */
+  summary?: string
+}
+export type RecordedCheckPass = {
+  /** How long the check ran, in milliseconds. */
+  ms: number
+  /** The trailing lines of the check's output. */
+  tail: string
+  /** Where the check's full log lives (for example, `lander conversation #35`). */
+  log: string
+  /** Identifier of the run that produced this pass. */
+  run: string
+  /** Commit SHA of `HEAD` before the check started; recording skips if `HEAD` moved or the tree is dirty. */
+  expectedHead: string
+}
+export type CheckCacheService = {
+  /**
+   * Find a cached passing run of `command` on the clean checkout at `cwd` whose snapshot descends from `base`
+   * (rejecting pre-`base` commits that happen to share the same tree SHA). Returns undefined on a miss or dirty tree.
+   */
+  lookup(
+    cwd: string,
+    command: string,
+    base: string,
+    ctx: Context,
+  ): Promise<CachedCheckPass | undefined>
+  /**
+   * Record a passing run of `command` on the clean checkout at `cwd`, only when `HEAD` still matches
+   * `result.expectedHead` and the working tree is clean.
+   */
+  record(cwd: string, command: string, result: RecordedCheckPass, ctx: Context): Promise<void>
+}
+/** Cached passing checks the lander reuses and populates; tester provides it. `want` it. */
+export const CheckCache = defineApi<CheckCacheService>()('workspaces.check-cache')
 export const tier = 'core'

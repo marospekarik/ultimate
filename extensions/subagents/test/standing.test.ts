@@ -8,7 +8,6 @@ import { afterEach, expect, it } from 'vitest'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { obj } from '@earendil-works/pi-schema'
 import {
-  AgentDoc,
   configure,
   defineExtension,
   defineTool,
@@ -20,8 +19,7 @@ import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { prepareHarness } from '../../../server/harness.ts'
 import { emit } from '../../../server/events.ts'
 import type { OpenHost } from '../../../server/harness.ts'
-import subagents, { actions } from '../server.ts'
-import type { ActionContext } from '../../../server/actions.ts'
+import subagents from '../server.ts'
 import { Profile, Standing, Started } from '../api.ts'
 import type { SubagentsService } from '../api.ts'
 import { Metadata } from '../../../server/metadata.ts'
@@ -90,20 +88,7 @@ async function fixture() {
     execute: async () => ({ output: [] }),
   })
   prepared.registry.install(CodingTools)
-  const scriptOnly = defineTool({
-    name: 'act',
-    description: 'Script-only tool',
-    callers: ['tools'],
-    parameters: obj({}),
-    execute: async () => ({ output: [] }),
-  })
-  const codemode = defineTool({
-    name: 'codemode',
-    description: 'Runs scripts',
-    parameters: obj({}),
-    execute: async () => ({ output: [] }),
-  })
-  prepared.registry.install(defineExtension({ name: 'owned', tools: [tool, scriptOnly, codemode] }))
+  prepared.registry.install(defineExtension({ name: 'owned', tools: [tool] }))
   let host!: OpenHost
   let service!: SubagentsService
   const lifecycle = openers()
@@ -195,65 +180,6 @@ it('lists definitions only to agents that can use them', async () => {
   const text = await render(coordinator.tools, host.root.id)
   expect(text).toContain('Available definitions:\n')
   expect(text).toContain('x (default): Test')
-})
-
-it('parses and saves the resident field, refusing non-booleans', async () => {
-  const { path, prepared } = await fixture()
-  expect(parseDefinition(definition('Instructions'), 'test').resident).toBe(true)
-  expect(() =>
-    parseDefinition(
-      definition('Instructions').replace('resident: true', 'resident: "yes"'),
-      'test',
-    ),
-  ).toThrow('resident must be a boolean')
-  const saved = await saveDefinition(
-    { projectRoot: path, userHome: path },
-    prepared.modelRuntime,
-    'user',
-    'saved',
-    { description: 'Saved', resident: true },
-    'Instructions',
-  )
-  expect(saved.resident).toBe(true)
-  expect(parseDefinition(await readFile(saved.path, 'utf8'), saved.path).resident).toBe(true)
-})
-
-it('reads front only on a resident definition, lists it, and keeps it through an Agents panel save', async () => {
-  const { service, prepared, path, file } = await fixture()
-  expect(() => parseDefinition(definition('Instructions', 'front: yes\n'), 'test')).toThrow(
-    'front must be a boolean',
-  )
-  const notResident = definition('Instructions', 'front: true\n').replace(
-    'resident: true',
-    'resident: false',
-  )
-  expect(() => parseDefinition(notResident, 'test')).toThrow('front needs resident: true')
-  await writeFile(file, definition('Instructions', 'front: true\n'))
-  expect(await service.residents(ctx)).toEqual([{ name: 'x', description: 'Test', front: true }])
-  // The form has no control for it: a save keeps it, and turning Standing off ends it.
-  const action = {
-    host: {
-      ...prepared,
-      projectRoot: path,
-      resource: (_key: string, create: () => unknown) => create(),
-    },
-  } as unknown as ActionContext
-  const form = {
-    name: 'x',
-    scope: 'user',
-    frontmatter: { description: 'Edited', resident: true },
-    instructions: 'Instructions',
-  }
-  expect(await actions.saveDefinition(form, action)).toMatchObject({ front: true })
-  const off = { ...form, frontmatter: { description: 'Edited', resident: false } }
-  expect(await actions.saveDefinition(off, action)).not.toHaveProperty('front')
-  // An overlay that ends a front's residency fails like the file would; the saves above wrote that file whole.
-  await writeFile(
-    join(path, '.ultimate/agents/x.md'),
-    '---\nname: x\naddTools: []\nresident: false\n---\n',
-  )
-  const { errors } = await discoverAgents(path, path, path, prepared.modelRuntime)
-  expect(errors.map((error) => error.error)).toEqual(['Error: front needs resident: true'])
 })
 
 it('reads, saves and publishes a standing agent mark and title', async () => {
@@ -349,36 +275,7 @@ it('keeps one ownerless standing conversation, refreshes its definition and recr
   ])
 })
 
-// #87757: after a restart @ultimate kept the exact tool list stored before codemode's script-only tools existed, so
-// `tools.action` did not exist in its scripts; open refreshed every standing agent but @ultimate.
-it("refreshes an existing @ultimate's tools on open, giving its scripts the script-only tools", async () => {
-  const { service, host, path, reopen } = await fixture()
-  await writeFile(
-    join(path, 'agents/ultimate.md'),
-    '---\nname: ultimate\ndescription: Ultimate\nresident: true\ntools: [read, codemode]\n---\nU\n',
-  )
-  await mkdir(join(path, '.ultimate/agents'), { recursive: true })
-  await writeFile(
-    join(path, '.ultimate/agents/ultimate.md'),
-    '---\nname: ultimate\naddTools: [t]\n---\n',
-  )
-  await reopen()
-  expect(await host.harness.snapshot(Standing, ROOT_CONVERSATION_ID, ctx)).not.toHaveProperty(
-    'ultimate',
-  )
-  const id = await service.standing('ultimate', ctx)
-  await host.harness.commit(async (tx) => {
-    ;(await tx.doc(AgentDoc, id)).tools = ['read', 'codemode']
-  }, ctx)
-  const conversation = (await host.harness.conversation(id, ctx))!
-  expect((await conversation.agent(ctx)).callable.map((tool) => tool.name)).not.toContain('act')
-  await reopen()
-  const agent = await conversation.agent(ctx)
-  expect(agent.tools.map((tool) => tool.name)).toEqual(['read', 'codemode', 't'])
-  expect(agent.callable.map((tool) => tool.name)).toContain('act')
-})
-
-// #568566: a new chapter opened with an empty Standing document, so resident agents vanished until addressed.
+// #568566: a fresh database opened with an empty Standing document, so resident agents vanished until addressed.
 it('gives every resident definition its conversation when the project opens, once', async () => {
   const { host, reopen } = await fixture()
   expect(await host.harness.snapshot(Standing, ROOT_CONVERSATION_ID, ctx)).toBeUndefined()

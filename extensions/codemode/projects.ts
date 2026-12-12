@@ -10,7 +10,6 @@ export const READS = [
   'trace',
   'traceTree',
   'doc',
-  'automations',
   'agents',
 ] as const
 export type Read = (typeof READS)[number]

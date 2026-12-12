@@ -20,7 +20,6 @@ import {
 import type { ConversationSummary } from '../../shared/protocol.ts'
 import { OverviewDoc } from '../conversations/refs.ts'
 import { hiddenConversationIds } from '../conversations/ui.solid.tsx'
-import { RootsDoc } from '../lineage/refs.ts'
 import { MessagesDoc, type Message } from '../messages/refs.ts'
 import {
   conversationWait,
@@ -105,8 +104,6 @@ export function useSidebarData() {
   const [seen] = useSidebarState<Record<string, number>>('seen', {})
   const [seenSince] = useSidebarState<number | null>('seenSince', null)
   const [expanded, setExpanded] = useSidebarState<number[]>('expanded', [])
-  const rootsDoc = useDocOf(() => ROOT, RootsDoc)
-  const roots = createMemo(() => new Set(rootsDoc()?.roots))
   const byId = useConversationsById()
   const busy = (id: ConversationId) => !parked(id) && underway(id) === 'self'
   const byConversation = (id: ConversationId): SidebarConversation => ({
@@ -120,10 +117,24 @@ export function useSidebarData() {
       current = byId().get(current.parentConversationId)
     return current?.id
   }
+  const listedAncestor = (id?: ConversationId) => {
+    const visited = new Set<ConversationId>()
+    let current = id
+    while (current !== undefined && unlisted().has(current)) {
+      if (visited.has(current)) return undefined
+      visited.add(current)
+      const parent = byId().get(current)?.branchOf?.conversationId
+      if (parent === undefined) return current
+      current = parent
+    }
+    return current
+  }
   const shownTop = createMemo(() => topOf(shownId()))
   const hidden = createMemo(() => hiddenConversationIds(conversations(), concludedIds()))
   const topLevel = createMemo(() =>
-    topLevelRows(conversations(), unlisted()).toSorted(newestInputFirst),
+    topLevelRows(conversations(), unlisted())
+      .filter((conversation) => conversation.id !== ROOT)
+      .toSorted(newestInputFirst),
   )
   const subagents = createMemo(() => {
     const result = new Map<ConversationId, ConversationId[]>()
@@ -160,11 +171,11 @@ export function useSidebarData() {
     hidden,
     index,
     labelOf,
+    listedAncestor,
     log,
     logOf,
     now,
     parked,
-    roots,
     row,
     setExpanded,
     shownId,

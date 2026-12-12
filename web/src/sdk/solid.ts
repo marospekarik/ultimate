@@ -8,7 +8,6 @@ export {
   defineWebExtension,
   docRef,
   events,
-  holdReload,
   notify,
   provide,
   ROOT,
@@ -27,9 +26,9 @@ export {
   dismissMissingConversation,
   fillComposer,
   focusComposer,
-  setTheme,
   getConversation,
   getState,
+  getUiState,
   insertIntoComposer,
   openPanel,
   overlays,
@@ -58,7 +57,6 @@ export {
   useExtensions,
   useModels,
   useNotices,
-  usePages,
   usePanels,
   useRegionOpen,
   useRestart,
@@ -67,18 +65,16 @@ export {
   useSystem,
   useTasks,
   useUiState,
-  perViewerUiState,
   useViewport,
 } from './hooks.ts'
 export {
   AnswerSpeaker,
   AnswerText,
   codeBlockRenderers,
+  CompactEnabled,
   ComposerPlaceholder,
-  ComposerPrefix,
   ComposerRedirect,
   composerRenderers,
-  ConversationKind,
   ConversationScope,
   createTranscriptFrame,
   Dictation,
@@ -95,7 +91,6 @@ export {
   messageItems,
   MessageReference,
   ParkedRuns,
-  PromptRecorder,
   provisionsOf,
   RunStart,
   toolLine,
@@ -106,6 +101,7 @@ export {
   useCompact,
   useTranscript,
   useTranscriptElements,
+  WorkNarrator,
 } from './hooks.ts'
 export {
   cn,
@@ -140,14 +136,14 @@ export type {
   CodeBlockRenderer,
   CommandContribution,
   CommandItem,
-  CompactRow,
-  CompactSummaryProps,
+  WorkNarratorInput,
+  WorkNarratorStep,
+  WorkNarratorValue,
   ComposerTarget,
   DictationSink,
   DictationTake,
   PromptBoxProps,
   PromptInput,
-  UploadSource,
   ConversationState,
   ConversationSummary,
   DocumentItem,
@@ -177,7 +173,7 @@ export { useConversationWidth, useExternal, usePageVisible } from './page.ts'
 export type {
   CompactCallTest,
   CompactContribution,
-  CompactDocs,
+  RootDocs,
   ComposerRenderer,
   DocumentContribution,
   EntryRenderer,
@@ -229,6 +225,8 @@ export { Card } from '../app/card.solid.tsx'
 /** A card that folds to one quiet line in compact mode; `label` names its button. The reader's choice survives reloads. */
 export { Fold, useFold } from '../app/fold.solid.tsx'
 export { MessageActions } from '../app/message-actions.solid.tsx'
+/** Renders any transcript entry through its registered renderers; defaults tool results from the surrounding transcript. */
+export { EntryView } from '../app/entry.solid.tsx'
 export { UserText, UserView } from '../app/user-turn.solid.tsx'
 export { useToolDuration } from '../app/tool-call.solid.tsx'
 /**
@@ -248,6 +246,8 @@ export { Conversation, Dock, Panels, Sidebar, StatusLine } from '../app/shell.so
  * chats use. Only the conversation's own entries show, so a fork hides the history it inherited.
  */
 export { Transcript as ConversationTranscript } from '../app/transcript.solid.tsx'
+/** The scoped conversation's active condensed work row alone, without nested scroll, actions or transcript.end slots. */
+export { LiveWork } from '../app/transcript-folds.solid.tsx'
 /** The prompt box of the scoped or shown conversation alone, without its transcript; wrap it in `ComposerRedirect` to send elsewhere. */
 export { Composer } from '../app/composer.solid.tsx'
 /**
@@ -267,4 +267,3 @@ export { ContributedIcon } from './contribution.solid.tsx'
  */
 export { Contribution } from './contribution.solid.tsx'
 export { Provided, renderEntry, ScopedConversation, Slot } from './parts.solid.tsx'
-export { native, nativeCan } from './native.ts'

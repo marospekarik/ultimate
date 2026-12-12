@@ -21,14 +21,12 @@ import {
   ROOT_CONVERSATION_ID,
 } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { rateLimited, usageLimit } from '../../lib/rate-limit.ts'
-import { Backups } from '../models/api.ts'
+import { rateLimited } from '../../lib/rate-limit.ts'
 import { expiredCredential } from '../../lib/expired-credential.ts'
 import { Messages } from '../messages/api.ts'
 import type { Message } from '../messages/api.ts'
 import { ChildFailures, Standing } from '../subagents/api.ts'
-import { Roots, Tally } from '../lineage/api.ts'
-import { Branches } from '../workspaces/api.ts'
+import { RunFailed } from '../inbox/api.ts'
 import { WatchdogApi } from './api.ts'
 import type { ReportedFailure } from './api.ts'
 import type { Failure } from './refs.ts'
@@ -37,11 +35,6 @@ import { isRefusal, leaveOutSinceLastAnswer, REFUSAL_HINT } from './refusal.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { createWake } from './wake.ts'
 import type { Wake } from './wake.ts'
-
-async function isTally(tx: Tx, id: ConversationId) {
-  if (!(await tx.doc(Roots, ROOT_CONVERSATION_ID)).roots.includes(id)) return false
-  return (await tx.doc(Tally, id)).since !== undefined
-}
 
 export const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000]
 export const FAILURE_LIMIT = 20
@@ -128,11 +121,6 @@ async function lastErrorBeforeNextGeneration(tx: Tx, task: Generation, next?: Ge
 
 export function diagnose(error: string, assistant?: AssistantMessage) {
   if (assistant && isRefusal(assistant)) return { hint: REFUSAL_HINT, temporary: false }
-  if (usageLimit(error))
-    return {
-      hint: `${assistant?.provider ?? 'The provider'}’s usage limit is reached, which resets hours or days from now: switch this agent to a model of another provider, then resume this conversation with a message`,
-      temporary: false,
-    }
   if (rateLimited(error))
     return {
       hint: 'Still rate limited after Pi’s retries; once the limit resets (or the agent has another model), resume this conversation with a message',
@@ -399,6 +387,11 @@ export default function watchdog(host: ExtensionHost, wake: Wake = createWake())
           )
         }
         await runtime.commit(async (tx) => {
+          await host.emit(tx, RunFailed, {
+            text: `#${conversation} "${title}" failed: ${error}`,
+            owner: recipient === conversation && !task.input.delivery ? 'user' : 'ultimate',
+            conversation,
+          })
           const reported = await tx.doc(Reported, ROOT_CONVERSATION_ID)
           reported.failures.push({
             ...data,
@@ -422,10 +415,7 @@ export default function watchdog(host: ExtensionHost, wake: Wake = createWake())
       if (task.state.status !== 'terminal' || task.state.outcome.status !== 'faulted') return
       const { message } = task.input as { message: Message }
       const ultimate = (await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate
-      const recipient =
-        typeof message.from === 'number' && !(await isTally(tx, message.from))
-          ? message.from
-          : ultimate
+      const recipient = typeof message.from === 'number' ? message.from : ultimate
       if (recipient === undefined)
         throw new Error('Watchdog needs @ultimate to report a faulted message delivery')
       const conversation = typeof message.to === 'number' ? message.to : recipient
@@ -470,7 +460,6 @@ export default function watchdog(host: ExtensionHost, wake: Wake = createWake())
         cursor = page.next
       } while (cursor)
     }
-    const starter = await host.want(Branches)?.starter(task.conversationId, context)
     await host.harness().commit(async (tx) => {
       const receipts = await tx.doc(Receipts, ROOT_CONVERSATION_ID)
       if (handled(receipts, task.id)) return
@@ -482,31 +471,28 @@ export default function watchdog(host: ExtensionHost, wake: Wake = createWake())
           (inputs !== undefined || (input.entry > info.lower && input.entry <= info.upper)),
       )
       markHandled(receipts, task.id)
+      const messages = (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages
+      if (
+        runInputs.some((input) => {
+          const match = /^board:(\d+)$/.exec(input.requestId ?? '')
+          return (
+            match &&
+            messages.some(
+              (message) =>
+                message.id === Number(match[1]) && message.reply && message.from !== 'user',
+            )
+          )
+        })
+      )
+        return
       const child = (await tx.conversation(task.conversationId))!
       const ultimate = (await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate
-      const started =
-        starter !== undefined && starter !== child.id && (await tx.conversation(starter))
-          ? starter
-          : undefined
       const owner = child.owner?.conversationId
-      const recipient =
-        owner !== undefined && !(await isTally(tx, owner)) ? owner : (started ?? ultimate)
+      const recipient = owner ?? ultimate
       if (recipient === undefined)
         throw new Error('Watchdog needs @ultimate to report a failed run')
       if (task.state.status !== 'terminal' || task.state.outcome.status !== 'failed') return
       const error = task.state.outcome.error.message
-      const messages = (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages
-      const sender = runInputs.some((input) => {
-        const match = /^board:(\d+)$/.exec(input.requestId ?? '')
-        return (
-          match &&
-          messages.some(
-            (message) =>
-              message.id === Number(match[1]) && message.reply && message.from !== 'user',
-          )
-        )
-      })
-      const switched = await host.want(Backups)?.switchOnFailure(tx, child.id, error, ultimate)
       const end = task.endedAt ?? Date.now()
       const providerError =
         (task.state.outcome.error.detail as { reason?: string } | undefined)?.reason ===
@@ -514,41 +500,28 @@ export default function watchdog(host: ExtensionHost, wake: Wake = createWake())
       const cutOffBySleep =
         providerError &&
         wake.asleep(Math.max(task.startedAt ?? end, end - SLEEP_CUTS_OFF_WITHIN_MS), end)
-      const continuation = (
-        retries: number,
-        temporary: boolean,
-        until: number,
-        hint?: string,
-        asleep = false,
-      ) =>
-        tx.createTask(
-          Watchdog,
-          {
-            failedTask: task.id,
-            conversation: child.id,
-            recipient,
-            title: info.title,
-            error,
-            step: info.step,
-            ...(hint ? { hint } : {}),
-            retried: retries > 0,
-            retries,
-            temporary,
-            until,
-            ...(asleep ? { cutOffBySleep: true as const } : {}),
-          },
-          { conversationId: recipient, ownership: { kind: 'conversation' }, background: true },
-        )
-      if (switched) {
-        await continuation(0, true, end)
-        return
-      }
       const { retries, previous } = await continuedFrom(tx, recipient, runInputs)
       const { hint, temporary }: { hint?: string; temporary: boolean } = cutOffBySleep
         ? { temporary: true }
         : (repeatedStall(error, previous) ?? diagnose(error, info.assistant))
-      if (sender && !temporary) return
-      await continuation(retries, temporary, end + retryDelay(retries), hint, cutOffBySleep)
+      await tx.createTask(
+        Watchdog,
+        {
+          failedTask: task.id,
+          conversation: child.id,
+          recipient,
+          title: info.title,
+          error,
+          step: info.step,
+          ...(hint ? { hint } : {}),
+          retried: retries > 0,
+          retries,
+          temporary,
+          until: end + retryDelay(retries),
+          ...(cutOffBySleep ? { cutOffBySleep: true as const } : {}),
+        },
+        { conversationId: recipient, ownership: { kind: 'conversation' }, background: true },
+      )
     }, context)
   }
 

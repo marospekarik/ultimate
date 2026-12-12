@@ -55,8 +55,8 @@ type ExclusiveCallWriteSequence = number
 export interface TraceQuery {
   trace?: string
   conversation?: ConversationId
-  since?: IsoTimestamp | EpochMilliseconds
-  until?: IsoTimestamp | EpochMilliseconds
+  since?: IsoTimestamp
+  until?: IsoTimestamp
   limit?: number
 }
 
@@ -78,17 +78,6 @@ const SECRET = /secret|token|password|key|auth/i
 function failure(error: unknown, credentials: boolean) {
   if (credentials) return error instanceof Error ? error.name : typeof error
   return error instanceof Error ? error.message : String(error)
-}
-
-function noMatch(name: string, args: unknown, result: ToolExecutionResult) {
-  const { command } = (args ?? {}) as { command?: unknown }
-  const exitCode = (result.structuredOutput as { exitCode?: unknown } | undefined)?.exitCode
-  return (
-    name === 'bash' &&
-    exitCode === 1 &&
-    typeof command === 'string' &&
-    /^\s*(?:rg|grep)\s/.test(command)
-  )
 }
 
 function toolError(result: ToolExecutionResult) {
@@ -122,7 +111,7 @@ export function summary(value: unknown) {
   }
 }
 
-export function callTrace(file: string | (() => string), retention = { rows: 200_000, days: 7 }) {
+export function callTrace(file: string, retention = { rows: 200_000, days: 7 }) {
   let database: DatabaseSync | undefined
   let insert: ReturnType<DatabaseSync['prepare']> | undefined
   let buffer: unknown[][] = []
@@ -317,7 +306,7 @@ export function callTrace(file: string | (() => string), retention = { rows: 200
       written.clear()
       polls.clear()
       try {
-        database = new DatabaseSync(typeof file === 'string' ? file : file())
+        database = new DatabaseSync(file)
         const crashSafeBatchedSchema = `PRAGMA busy_timeout = 5000;
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
@@ -386,8 +375,7 @@ CREATE INDEX IF NOT EXISTS calls_at ON calls (at);`
           runningToolsByTaskAndCallId.set(key, self)
           try {
             const result = await storage.run(self, () => tool.execute(args, api, context))
-            if (result?.isError && !noMatch(tool.name, args, result))
-              finish(false, toolError(result))
+            if (result?.isError) finish(false, toolError(result))
             else finish(true, result)
             return result
           } catch (error) {
@@ -403,12 +391,9 @@ CREATE INDEX IF NOT EXISTS calls_at ON calls (at);`
     },
     reader: {
       query(query: TraceQuery = {}): CallRow[] {
-        const parseTimestamp = (
-          value: IsoTimestamp | EpochMilliseconds | undefined,
-          name: string,
-        ) => {
+        const parseTimestamp = (value: IsoTimestamp | undefined, name: string) => {
           if (value === undefined) return undefined
-          const parsed = typeof value === 'string' ? Date.parse(value) : value
+          const parsed = typeof value === 'string' ? Date.parse(value) : Number.NaN
           if (Number.isNaN(parsed)) throw new Error(`Invalid ${name}: ${value}`)
           return parsed
         }

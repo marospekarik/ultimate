@@ -20,7 +20,8 @@ resolve it under the working directory and fail with `ENOENT: <cwd>/https:/…`.
 
 Bash calls without `timeout` have a 600-second tripwire ceiling. `ULTIMATE_BASH_TIMEOUT` overrides that default
 in seconds and is read at each call; it must be positive and finite. A tripwire timeout stops the process and reports
-how to request a longer explicit timeout. Explicit timeouts retain Pi's ordinary timeout error.
+how to request a longer explicit timeout. Both it and Pi's ordinary error for an explicit timeout first name
+`background: true` for servers and long runs, so an agent backgrounds a test suite instead of raising the timeout.
 
 A bash call with `interruptible: true` (waits and polls: CI checks, deploys, a file appearing) ends early when a steer
 is queued in its conversation: the tool watches the conversation's `pi.inbox` and cancels the command, which kills its
@@ -50,7 +51,7 @@ conversation or an owner is concluded, so the groups a conclusion stops wake nob
 stops every background group anyway, so no exit outlives the process to report. The transcript shows it as a
 collapsed `&` card with the exit status, opening on the log tail.
 
-Any running bash call can be cancelled from its card (the × next to its timer): the user-only action
+Any running bash call can be cancelled from its card (the × next to its timer): the action
 `cancel {callId}` (`refs.ts`) records the call in the conversation's durable `coding-tools.cancelled` document, which
 every bash call watches like the inbox above, so a cancel reaches a call started before an extension reload. The call
 kills its command and returns the output so far followed by "[Cancelled by the user after 5m 09s; …]" as an ordinary

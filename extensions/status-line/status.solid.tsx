@@ -1,31 +1,37 @@
 import type { JSX } from '@solidjs/web'
-import { For, Show, createMemo } from 'solid-js'
+import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.solid.tsx'
 import {
   ROOT,
+  bundle,
   cn,
   elidePath,
   formatTime,
   formatTokens,
   keepLast,
   shortenPath,
+  switched,
+  useAction,
   useConnection,
   useConversation,
   useConversations,
   useDoc,
   useDocOf,
-  useAction,
   useModels,
   useSystem,
-  useViewport,
 } from '@/sdk/solid'
 import type { Usage } from '@/sdk/solid'
 import { lastAssistant, promptTokens } from '../../lib/context-usage.shared.ts'
+import { deadline } from '../../lib/timers.shared.ts'
+import type { Cancel } from '../../lib/timers.shared.ts'
 import { ContextDoc } from '../conversations/refs.ts'
 import { WorkspacesDoc } from '../workspaces/refs.ts'
 import { usageTotals } from './context.shared.ts'
 import { RatesAction } from './refs.ts'
 import type { RateSample } from './refs.ts'
+
+const short = (id: string) => id.slice(0, 7)
+const switching = (id?: string) => Boolean(id && bundle && id !== bundle)
 
 function Item(props: { name: string; tip: JSX.Element; class?: string; children: JSX.Element }) {
   return (
@@ -37,7 +43,10 @@ function Item(props: { name: string; tip: JSX.Element; class?: string; children:
       >
         {props.children}
       </TooltipTrigger>
-      <TooltipContent class="font-mono text-[11px]" side="top">
+      <TooltipContent
+        class="max-w-[min(28rem,calc(100vw-2rem))] font-mono text-[0.6875rem]"
+        side="top"
+      >
         {props.tip}
       </TooltipContent>
     </Tooltip>
@@ -118,7 +127,6 @@ function UsageRows(props: { buckets: Record<string, Usage>; prefix?: string }) {
 export function Tokens() {
   const conversation = useConversation()
   const models = useModels()
-  const compact = () => useViewport()() !== 'desktop'
   const parts = createMemo(() => {
     const { usage, entries, agent } = conversation()
     const total = usageTotals(usage)
@@ -142,24 +150,20 @@ export function Tokens() {
   return (
     <Show when={parts().counts.length > 0 || parts().cost}>
       <Item
+        class="max-md:hidden"
         name="Conversation usage"
         tip={
           <div class="grid grid-cols-[auto_auto] gap-x-3">
-            <Show when={compact()}>
-              <span class="col-span-2 mb-1">{parts().counts.join(' ')}</span>
-            </Show>
             <UsageRows buckets={conversation().usage.models} />
             <UsageRows buckets={conversation().usage.tools} prefix="tool " />
           </div>
         }
       >
-        <Show when={!compact()}>
-          <For each={parts().counts}>{(part) => <span>{part}</span>}</For>
-        </Show>
+        <For each={parts().counts}>{(part) => <span>{part}</span>}</For>
         <Show when={parts().cost}>
           <span class="text-foreground/80">
-            {compact() ? parts().cost?.replace(/(\.\d\d)\d$/, '$1') : parts().cost}
-            <Show when={parts().subscription && !compact()}>
+            {parts().cost}
+            <Show when={parts().subscription}>
               <span class="text-muted-foreground"> (sub)</span>
             </Show>
           </span>
@@ -171,7 +175,6 @@ export function Tokens() {
 
 export function Context() {
   const context = useDoc(ContextDoc)
-  const compact = () => useViewport()() !== 'desktop'
   return (
     <Show when={context()?.window}>
       {(window) => {
@@ -182,7 +185,6 @@ export function Context() {
           <Item
             name="Context use"
             class={cn(
-              'shrink-0',
               (percent() ?? 0) > 90 ? 'text-error' : (percent() ?? 0) > 70 && 'text-warning',
             )}
             tip={
@@ -197,11 +199,7 @@ export function Context() {
                 style={{ width: `${Math.min(100, percent() ?? 0)}%` }}
               />
             </span>
-            {percent() === undefined
-              ? '?'
-              : compact()
-                ? `${Math.round(percent()!)}%`
-                : `${percent()!.toFixed(1)}%/${formatTokens(window())}`}
+            {percent() === undefined ? '?' : `${percent()!.toFixed(1)}%`}/{formatTokens(window())}
           </Item>
         )
       }}
@@ -277,6 +275,31 @@ export function Connection() {
   const connection = useConnection()
   const system = useSystem()
   const open = () => connection().status === 'open'
+  const [fresh, setFresh] = createSignal(Boolean(switched))
+  let last: string | undefined
+  let cancel: Cancel | undefined
+  const flash = () => {
+    cancel?.()
+    setFresh(true)
+    cancel = deadline(4000, () => setFresh(false))
+  }
+  onSettled(() => {
+    if (switched) flash()
+    return () => cancel?.()
+  })
+  createEffect(
+    () => system()?.build?.id,
+    (id) => {
+      if (id && id !== last && last !== undefined) flash()
+      if (id) last = id
+    },
+  )
+  const buildId = () => {
+    const { build, web } = system() ?? {}
+    return !build || web?.building || web?.error || web?.left || switching(web?.id)
+      ? undefined
+      : short(build.id)
+  }
   return (
     <Item
       name="Server connection"
@@ -289,6 +312,45 @@ export function Connection() {
                 generation {info().process.generation} · since{' '}
                 {formatTime(info().process.startedAt, true)}
               </div>
+              <Show when={info().build}>
+                {(build) => (
+                  <>
+                    <div class="mt-2 border-t border-current/20 pt-1.5">
+                      <div>
+                        <span class="opacity-60">build</span> {build().id} ·{' '}
+                        <span class="opacity-60">core</span> {build().core.slice(0, 12)}
+                      </div>
+                      <div class="mt-1 grid grid-cols-2 gap-x-3 empty:hidden sm:gap-x-4">
+                        <For each={Object.entries(build().extensions)} keyed={([name]) => name}>
+                          {(entry) => (
+                            <div class="flex min-w-0 justify-between gap-2">
+                              <span class="truncate opacity-60">{entry()[0]}</span>
+                              <span class="shrink-0">{entry()[1].slice(0, 12)}</span>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </div>
+                    <Show when={build().history.length > 1}>
+                      <div class="mt-2 border-t border-current/20 pt-1.5">
+                        <For each={build().history.toReversed().slice(0, 8)}>
+                          {(entry) => (
+                            <div class="flex gap-2">
+                              <span class="opacity-60">{formatTime(entry.at, true)}</span>
+                              <span>{short(entry.id)}</span>
+                              <span class="truncate opacity-80">
+                                {entry.changed.length
+                                  ? entry.changed.join(', ')
+                                  : `gen ${entry.generation}`}
+                              </span>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </>
+                )}
+              </Show>
             </>
           )}
         </Show>
@@ -301,7 +363,21 @@ export function Connection() {
         {open() ? 'live' : connection().status === 'connecting' ? 'connecting…' : 'reconnecting…'}
       </span>
       <Show when={system()}>
-        {(info) => <span class="text-muted-foreground/70">gen {info().process.generation}</span>}
+        {(info) => (
+          <span class="text-muted-foreground/70">
+            gen {info().process.generation}
+            <Show when={buildId()}>
+              {(id) => (
+                <span class="max-md:hidden">
+                  {' · '}
+                  <span class={cn('transition-colors duration-700', fresh() && 'text-brand')}>
+                    {id()}
+                  </span>
+                </span>
+              )}
+            </Show>
+          </span>
+        )}
       </Show>
     </Item>
   )

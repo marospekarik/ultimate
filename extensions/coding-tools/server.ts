@@ -1,4 +1,4 @@
-import type { ConversationId } from '@earendil-works/pi-durable'
+import type { ConversationId, JsonObject } from '@earendil-works/pi-durable'
 import { randomUUID } from 'node:crypto'
 import { readFile, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
@@ -37,7 +37,10 @@ import {
   CancelAction,
   CancelledDoc,
   Committed,
+  EditorUrlAction,
+  SetEditorUrlAction,
 } from './refs.ts'
+import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import { Concluded, ConversationsApi } from '../conversations/api.ts'
 import { defineEffect } from '../../lib/effect.ts'
 import { BackgroundGroups, PendingWork } from './api.ts'
@@ -147,8 +150,10 @@ function defaultBashTimeout() {
   return seconds
 }
 
+const backgroundHint =
+  'For a server or a long run (a full test suite, a build), pass `background: true` instead: the call returns at once and the exit wakes you.'
 const bashTripwireMessage = (seconds: number) =>
-  `Tripwire: bash ran past the ${seconds} s default limit and was stopped. Pass timeout for longer commands.`
+  `Tripwire: bash ran past the ${seconds} s default limit and was stopped. ${backgroundHint} Otherwise pass a longer timeout.`
 
 const hookRepoFields = `"$(git symbolic-ref -q --short HEAD)" "$(git rev-parse --show-toplevel)" "$(git rev-parse --path-format=absolute --git-common-dir)"`
 const logCommit = `printf 'commit\\t%s\\t%s\\t%s\\t%s\\n' "$(git rev-parse HEAD)" ${hookRepoFields} 2>/dev/null >> "$ULTIMATE_COMMIT_LOG" || true #`
@@ -249,8 +254,33 @@ async function untilStopped(
   }
 }
 
-export const userActions = ['cancel']
+const editorUrl = (settings: JsonObject) => {
+  const editor = settings.editor
+  const url = editor && typeof editor === 'object' && !Array.isArray(editor) && editor.openUrl
+  return typeof url === 'string' && url ? url : null
+}
+
 export const actions = {
+  'editor-url': implementAction(EditorUrlAction, async (_args, { host }) =>
+    editorUrl(await readSettings(userSettingsPath(host.userHome))),
+  ),
+  'set-editor-url': implementAction(SetEditorUrlAction, async (args, { host }) => {
+    const url = args && typeof args === 'object' && !Array.isArray(args) ? args.url : undefined
+    if (typeof url !== 'string') throw new Error('url must be a string, empty to turn links off')
+    if (url.trim() && !url.includes('{path}'))
+      throw new Error('The URL needs {path}, e.g. zed://file{path}:{line}:{column}')
+    let saved: string | null = null
+    await updateSettings(userSettingsPath(host.userHome), (settings) => {
+      const editor = settings.editor ?? {}
+      if (typeof editor !== 'object' || Array.isArray(editor))
+        throw new Error('"editor" in ~/.ultimate/settings.json must be an object')
+      if (url.trim()) editor.openUrl = url.trim()
+      else delete editor.openUrl
+      settings.editor = editor
+      saved = editorUrl(settings)
+    })
+    return saved
+  }),
   cancel: implementAction(CancelAction, async (args, { host, conversationId }) => {
     const callId =
       args && typeof args === 'object' && !Array.isArray(args) ? args.callId : undefined
@@ -580,8 +610,8 @@ export default function codingTools(
       wrapTool(createBashTool(), (bash) => ({
         ...bash,
         async execute(args, api, context) {
-          if (args.timeout !== undefined) return bash.execute(args, api, context)
-          const timeout = defaultBashTimeout()
+          const explicit = args.timeout !== undefined
+          const timeout = args.timeout ?? defaultBashTimeout()
           try {
             return await bash.execute({ ...args, timeout }, api, context)
           } catch (error) {
@@ -589,7 +619,10 @@ export default function codingTools(
               error instanceof Error &&
               /^Command timed out after [\d.e+-]+ seconds$/.test(error.message)
             )
-              throw new Error(bashTripwireMessage(timeout), { cause: error })
+              throw new Error(
+                explicit ? `${error.message}. ${backgroundHint}` : bashTripwireMessage(timeout),
+                { cause: error },
+              )
             throw error
           }
         },

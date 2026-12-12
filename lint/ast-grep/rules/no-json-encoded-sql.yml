@@ -1,7 +1,7 @@
 id: no-json-encoded-sql
 language: Tsx
 severity: error
-message: 'Since Pi 1.8 (durable schema v3) indexed strings such as a document kind are stored as plain text, so a JSON-encoded literal (''"pause.state"'') or a JSON.stringify binding matches nothing, silently. Bind the plain value. Code that also reads older stores picks the encoding by schema version, like lib/chapter-read.ts.'
+message: 'Since Pi 1.8 (durable schema v3) indexed strings such as a document kind are stored as plain text, so a JSON-encoded literal (''"pause.state"'') or a JSON.stringify binding matches nothing, silently. Bind the plain value.'
 rule:
   any:
     - any: [{ kind: string }, { kind: template_string }]

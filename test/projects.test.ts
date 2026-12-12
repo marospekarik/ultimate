@@ -2,15 +2,7 @@ import type { ConversationId, TaskId } from '@earendil-works/pi-durable'
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import {
-  attach,
-  fauxServer,
-  post,
-  prepareFauxServer,
-  temp,
-  trimmedSourceCopy,
-  until,
-} from './helpers.ts'
+import { attach, fauxServer, post, prepareFauxServer, temp, until } from './helpers.ts'
 import { projects, conversationIndex } from '../server/project.ts'
 import { projectHome } from '../lib/project-paths.ts'
 import { context } from '../server/harness.ts'
@@ -36,10 +28,9 @@ it('keeps stores local while exposing projects, conversations and live URLs thro
       }),
     )
   }
-  const ultimateRoot = await trimmedSourceCopy(userHome, [])
   const launch = async (projectRoot: string) => {
     const server = await fauxServer({
-      ultimateRoot,
+      ultimateRoot: resolve('.'),
       projectRoot,
       userHome,
       home: projectHome(projectRoot, userHome),
@@ -77,13 +68,13 @@ it('keeps stores local while exposing projects, conversations and live URLs thro
     join(a.host.home, 'ultimate.lock'),
     JSON.stringify({ pid: process.pid, port: a.port, project: aRoot }),
   )
+  const b = await launch(bRoot)
   // Capture the actual ExtensionHost via an extension action, not a parallel test API.
   await mkdir(join(bRoot, '.ultimate/extensions/inventory'), { recursive: true })
   await writeFile(
     join(bRoot, '.ultimate/extensions/inventory/server.ts'),
     `export const actions = { list: async (_args, { host }) => host.projects() }; export default { name: 'inventory' }`,
   )
-  const b = await launch(bRoot)
   await until(() =>
     b.extensions
       .info()
@@ -106,6 +97,26 @@ it('keeps stores local while exposing projects, conversations and live URLs thro
   expect(connection.system().project.name).toBe('My App')
   await connection.close()
   expect(b.api.conversations().some((item) => item.title === 'A titled conversation')).toBe(false)
+})
+
+it('lists the projects named in user settings projects.order first, the rest by folder', async () => {
+  const userHome = await temp('ultimate-project-order-')
+  const home = (name: string) => join(userHome, '.ultimate/projects', name)
+  for (const name of ['alpha', 'beta', 'gamma', 'delta'])
+    await mkdir(home(name), { recursive: true })
+  await writeFile(
+    join(home('delta'), 'project.json'),
+    JSON.stringify({ root: '/delta', name: 'Delta App', openedAt: 1 }),
+  )
+  const names = async () => (await projects(userHome, home('alpha'))).map((item) => item.name)
+  expect(await names()).toEqual(['alpha', 'beta', 'Delta App', 'gamma'])
+  await writeFile(
+    join(userHome, '.ultimate/settings.json'),
+    JSON.stringify({ projects: { order: ['gamma', 'missing', 'Delta App'] } }),
+  )
+  expect(await names()).toEqual(['gamma', 'Delta App', 'alpha', 'beta'])
+  await writeFile(join(userHome, '.ultimate/settings.json'), '{invalid JSON')
+  expect(await names()).toEqual(['alpha', 'beta', 'Delta App', 'gamma'])
 })
 
 it('lists unknown homes and ignores dead locks; skips unchanged index writes and excludes children', async () => {

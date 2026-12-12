@@ -13,24 +13,24 @@ import {
   ROOT_CONVERSATION_ID,
 } from '@earendil-works/pi-durable'
 import { exec } from '../../lib/exec.ts'
-import { git, isolatable } from '../../lib/git.ts'
+import { contains, git, isolatable } from '../../lib/git.ts'
 import { ignoring, isExitCode, meansNone, overshadowed, settled } from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { ConversationsApi } from '../conversations/api.ts'
-import { Branches, SubmissionQueued } from './api.ts'
-import { SetupFailedEntry, StillOpenEntry, WorkspacesDoc } from './refs.ts'
-import { setup } from '../../lib/worktree-setup.ts'
+import { Branches } from './api.ts'
+import { StillOpenEntry, WorkspacesDoc } from './refs.ts'
+import { setup } from './setup.ts'
 import {
   addCheckout,
   clearCheckout,
   hasAddCommand,
+  listWorktrees,
   removeCheckout as removeCheckoutWithoutForce,
   treeName,
   treePath,
 } from './tree.ts'
 import {
-  contains,
   createLander,
   hasPendingLanderReport,
   landerCheckout,
@@ -38,9 +38,7 @@ import {
   landerSettings,
   log,
 } from './lander.ts'
-import { copyJson } from '@earendil-works/chord/json'
 import type {
-  QueueEntry,
   LandResult,
   SubmitResult,
   WorkspaceIndex,
@@ -59,27 +57,6 @@ export const Workspaces = defineDoc<WorkspaceIndex>({
   history: 'latest',
   fork: 'initial',
   initial: () => ({ items: {}, queue: [], landers: {}, landerConversations: {}, results: {} }),
-  migrate: (value, from) => {
-    if (from < 3)
-      return {
-        ...(from < 2
-          ? { items: (value as Pick<WorkspaceIndex, 'items'>).items, queue: [], landers: {} }
-          : (value as Pick<WorkspaceIndex, 'items' | 'queue' | 'landers'>)),
-        landerConversations: {},
-        results: {},
-      }
-    const indexBeforeSubmissionSteps = value as WorkspaceIndex
-    return {
-      ...indexBeforeSubmissionSteps,
-      queue: indexBeforeSubmissionSteps.queue.map((item) => ({ ...item, steps: [] })),
-      results: Object.fromEntries(
-        Object.entries(indexBeforeSubmissionSteps.results).map(([id, result]) => [
-          id,
-          { ...result, tip: id.split('-')[1], steps: [] },
-        ]),
-      ),
-    }
-  },
 })
 export async function landingPending(tx: Tx, id: ConversationId) {
   const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
@@ -102,7 +79,6 @@ type Host = Pick<
   | 'ultimateRoot'
   | 'projectRoot'
   | 'projectSettings'
-  | 'userHome'
   | 'need'
   | 'want'
   | 'resource'
@@ -140,6 +116,8 @@ async function onDisk(path: string) {
     },
   )
 }
+const currentBranch = (cwd: string) =>
+  git(cwd, 'symbolic-ref', '--quiet', '--short', 'HEAD').catch(ignoring(isExitCode(1)))
 async function workLostWithCheckout(
   workspace: Pick<WorkspaceIndex['items'][string], 'path' | 'branch' | 'target'>,
 ): Promise<Omit<KeptWork, 'id'>> {
@@ -175,9 +153,7 @@ const workHeldByRegisteredCheckout = (
       )
     : Promise.resolve({ id, uncommitted: 0, unlanded: 0 })
 async function listedBySource(workspace: WorkspaceIndex['items'][string]) {
-  return (await git(workspace.source, 'worktree', 'list', '--porcelain'))
-    .split('\n\n')
-    .some((entry) => entry.split('\n').includes(`worktree ${workspace.path}`))
+  return (await listWorktrees(workspace.source)).some((tree) => tree.path === workspace.path)
 }
 async function onlyIgnored(workspace: WorkspaceIndex['items'][string]) {
   const entries = await readdir(workspace.path, { withFileTypes: true })
@@ -194,11 +170,10 @@ async function registeredCheckout(
 ): Promise<{ registered: boolean; error?: string }> {
   if (!(await onDisk(workspace.path))) return { registered: false }
   try {
-    const listed = await git(workspace.path, 'worktree', 'list', '--porcelain')
     return {
-      registered: listed
-        .split('\n\n')
-        .some((entry) => entry.split('\n').includes(`worktree ${workspace.path}`)),
+      registered: (await listWorktrees(workspace.path)).some(
+        (tree) => tree.path === workspace.path,
+      ),
     }
   } catch (error) {
     const { stderr } = error as Error & { stderr?: string }
@@ -225,11 +200,12 @@ export function workspaces(host: Host) {
   )
   const working = async (tx: Tx, id: ConversationId) =>
     (await host.want(Branches)?.working(tx, id)) ?? false
-  const { Lander, PullRequestWait } = createLander(host, Workspaces, serializeSourceWrites, {
+  const Lander = createLander(host, Workspaces, serializeSourceWrites, {
     starter: async (id, context) => host.want(Branches)?.starter(id, context),
     working,
     conclude: async (tx, id) =>
       void (await host.need(ConversationsApi).concludeIn(tx, [id], 'landing')),
+    ownerIn: (tx, id) => host.need(ConversationsApi).ownerIn(tx, id),
     release: (id, context) => release([id], context),
   })
   async function settleLanded(
@@ -259,7 +235,7 @@ export function workspaces(host: Host) {
           requestId: `landed-open:${open.submission}`,
           whenBusy: 'followUp',
           entry: { kind: StillOpenEntry.kind, data: { id, submission: open.submission } },
-          content: `Landed branch #${id} is still open: its submission ${open.submission} landed, and its run ended with work still under way (a subagent, a reply it waits for, a pending notify or a background command). It concludes itself if a later run ends with nothing under way; conclude it now if that work no longer matters.`,
+          content: `Landed branch #${id} is still open: its submission ${open.submission} landed, and its run ended with work still under way (a subagent, a reply it waits for or a background command). It concludes itself if a later run ends with nothing under way; conclude it now if that work no longer matters.`,
         })
         open.escalated = true
         return false
@@ -291,7 +267,6 @@ export function workspaces(host: Host) {
     tx: Tx,
     index: WorkspaceIndex,
     source: string,
-    target: string,
     pathResolvedBeforeTransaction: string,
   ) {
     const known = index.landerConversations[source]
@@ -311,28 +286,25 @@ export function workspaces(host: Host) {
     return lander
   }
   async function standLander(context: Context) {
-    await host.harness().commit(async (tx) => {
-      const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
-      for (const id of Object.values(index.landerConversations))
-        if (await tx.conversation(id)) await host.need(ConversationsApi).setStanding(tx, id, true)
-    }, context)
     const checkout = await isolatable(host.projectRoot)
-    const { source, target } = 'source' in checkout ? checkout : {}
+    const source = 'source' in checkout ? checkout.source : undefined
     const path =
       source &&
-      target &&
       (await landerCheckout(host.home, source, await host.projectSettings(), serializeSourceWrites))
     await host.harness().commit(async (tx) => {
       const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+      const conversations = host.need(ConversationsApi)
       const landers: ConversationId[] = []
       for (const id of Object.values(index.landerConversations))
         if (await tx.conversation(id)) landers.push(id)
-      if (source && target && path) {
-        const own = await ensureLanderBeforeWrites(tx, index, source, target, path)
+      if (source && path) {
+        const own = await ensureLanderBeforeWrites(tx, index, source, path)
         if (!landers.includes(own)) landers.push(own)
       }
-      for (const id of landers)
-        await host.need(ConversationsApi).setAutomaticSummaries(tx, id, false)
+      for (const id of landers) {
+        await conversations.setStanding(tx, id, true)
+        await conversations.setAutomaticSummaries(tx, id, false)
+      }
     }, context)
   }
   async function resume(context: Context) {
@@ -345,7 +317,7 @@ export function workspaces(host: Host) {
       for (const source of sources) if (await landerIdle(tx, index, source)) stopped.push(source)
       for (const source of stopped) {
         for (const item of index.queue)
-          if (item.source === source && item.state !== 'pr') {
+          if (item.source === source) {
             item.state = 'queued'
             delete item.step
           }
@@ -358,7 +330,7 @@ export function workspaces(host: Host) {
   const get = async (id: ConversationId, context: Context) =>
     (await host.harness().snapshot(Workspaces, ROOT_CONVERSATION_ID, context))?.items[String(id)]
   const Preparation = defineTask<
-    { id: ConversationId; reset?: boolean; preserve?: boolean; retried?: boolean },
+    { id: ConversationId; reset?: boolean; preserve?: boolean },
     { phase: 'prepare' },
     null
   >({
@@ -371,36 +343,24 @@ export function workspaces(host: Host) {
         let checkoutCreatedByPreparation = false
         try {
           await serializeSourceWrites(workspace.source, async () => {
-            const list = async () =>
-              (await git(workspace.source, 'worktree', 'list', '--porcelain'))
-                .split('\n\n')
-                .find((entry) => entry.split('\n').includes(`worktree ${workspace.path}`))
-            let registered = await list()
+            const findRegistered = async () =>
+              (await listWorktrees(workspace.source)).find((tree) => tree.path === workspace.path)
+            let registered = await findRegistered()
             const pathReservedBeforeCrash = await runtime.memo<boolean>('started', context)
             const settings = await host.projectSettings()
             const reservedAddInterrupted =
               pathReservedBeforeCrash &&
               hasAddCommand(settings) &&
-              (registered
-                ? !registered.split('\n').includes(`branch refs/heads/${workspace.branch}`)
-                : await onDisk(workspace.path))
+              (registered ? registered.branch !== workspace.branch : await onDisk(workspace.path))
             if (reservedAddInterrupted) {
               await clearCheckout(workspace.source, workspace.path)
-              registered = await list()
+              registered = await findRegistered()
             }
             if (registered) {
-              if (
-                !pathReservedBeforeCrash ||
-                !registered.split('\n').includes(`branch refs/heads/${workspace.branch}`)
-              )
+              if (!pathReservedBeforeCrash || registered.branch !== workspace.branch)
                 throw new Error(`Workspace path already exists: ${workspace.path}`)
             } else {
-              if (
-                await lstat(workspace.path).catch((error: NodeJS.ErrnoException) => {
-                  if (error.code !== 'ENOENT') throw error
-                  return undefined
-                })
-              )
+              if (await onDisk(workspace.path))
                 throw new Error(`Workspace path already exists: ${workspace.path}`)
               if (await git(workspace.source, 'branch', '--list', workspace.branch)) {
                 if (
@@ -439,13 +399,9 @@ export function workspaces(host: Host) {
         } catch (error) {
           if (runtime.signal.aborted) throw error
           await serializeSourceWrites(workspace.source, async () => {
-            const registered = (await git(workspace.source, 'worktree', 'list', '--porcelain'))
-              .split('\n\n')
-              .find(
-                (entry) =>
-                  entry.split('\n').includes(`worktree ${workspace.path}`) &&
-                  entry.split('\n').includes(`branch refs/heads/${workspace.branch}`),
-              )
+            const registered = (await listWorktrees(workspace.source)).some(
+              (tree) => tree.path === workspace.path && tree.branch === workspace.branch,
+            )
             if (checkoutCreatedByPreparation) {
               if (registered)
                 await removeCheckoutWithoutForce(
@@ -467,23 +423,12 @@ export function workspaces(host: Host) {
                 await git(workspace.source, 'branch', '-D', workspace.branch).catch(overshadowed)
             }
           })
-          const reason = (error instanceof Error ? error.message : String(error)).slice(-4000)
-          const owner = task.input.retried
-            ? undefined
-            : await runtime.conversation(task.input.id, context)
           await runtime.commit(async (tx) => {
             const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[
               String(task.input.id)
             ]
-            await owner?.admit(tx, {
-              type: 'input',
-              requestId: `workspaces.setup-failed:${task.id}`,
-              content: `Workspace setup failed:\n${reason}\nEvery tool but \`message\`, \`ask\` and \`workspace\` is blocked and does not retry it. Report the cause to whoever started you; once it is fixed, \`workspace status\` retries the setup.`,
-              entry: { kind: SetupFailedEntry.kind, data: { error: reason } },
-              whenBusy: 'followUp',
-            })
             saved.state = 'failed'
-            saved.error = reason
+            saved.error = (error instanceof Error ? error.message : String(error)).slice(-4000)
             return { status: 'terminal', outcome: { status: 'completed', result: null } }
           }, context)
         }
@@ -599,17 +544,8 @@ export function workspaces(host: Host) {
         await rm(workspace.path, { recursive: true, force: true })
       }
       if (await git(workspace.source, 'branch', '--list', workspace.branch)) {
-        const merged = await git(
-          workspace.source,
-          'merge-base',
-          '--is-ancestor',
-          workspace.branch,
-          workspace.target,
-        ).then(
-          () => true,
-          () => false,
-        )
-        if (merged) await git(workspace.source, 'branch', '-D', workspace.branch)
+        if (await contains(workspace.source, workspace.branch, workspace.target))
+          await git(workspace.source, 'branch', '-D', workspace.branch)
       }
       return undefined
     } catch (error) {
@@ -679,14 +615,7 @@ export function workspaces(host: Host) {
           kept.push(item)
           return
         }
-        if (
-          !present &&
-          !(await lstat(workspace.source).catch((error: NodeJS.ErrnoException) => {
-            if (error.code !== 'ENOENT') throw error
-            return undefined
-          }))
-        )
-          return
+        if (!present && !(await onDisk(workspace.source))) return
         if (present && !registered) await rm(workspace.path, { recursive: true, force: true })
         const remaining = await finishRemoval(id, workspace, context)
         if (remaining) kept.push(remaining)
@@ -727,14 +656,9 @@ export function workspaces(host: Host) {
       const path = join(root, name)
       if (recordedAndLanderPaths.has(path)) continue
       await serializeSourceWrites(source, async () => {
-        const record = (await git(source, 'worktree', 'list', '--porcelain'))
-          .split('\n\n')
-          .map((lines) => lines.split('\n'))
-          .find((lines) => lines[0] === `worktree ${path}`)
+        const record = (await listWorktrees(source)).find((tree) => tree.path === path)
         if (!record) return
-        const branch = record
-          .find((line) => line.startsWith('branch refs/heads/'))
-          ?.slice('branch refs/heads/'.length)
+        const { branch } = record
         const work = await workLostWithCheckout({ path, branch: branch ?? '', target }).catch(
           (error: unknown) => ({ uncommitted: 0, unlanded: 0, reason: failure(error) }),
         )
@@ -770,21 +694,14 @@ export function workspaces(host: Host) {
       if (workspace.state !== 'ready') throw new Error(`Workspace is ${workspace.state}`)
       const dirty = await git(workspace.path, 'status', '--porcelain')
       if (dirty) throw new Error(`Worktree is dirty:\n${dirty}`)
-      if (
-        (await git(source, 'symbolic-ref', '--quiet', '--short', 'HEAD').catch(
-          ignoring(isExitCode(1)),
-        )) !== workspace.target
-      )
+      if ((await currentBranch(source)) !== workspace.target)
         throw new Error(`Target branch changed; check out ${workspace.target} first`)
-      if ((await git(workspace.path, 'symbolic-ref', '--short', 'HEAD')) !== workspace.branch)
+      if ((await currentBranch(workspace.path)) !== workspace.branch)
         throw new Error('Workspace branch changed')
       await refuseLanderBypass(source, workspace.target)
       const tip = await git(workspace.path, 'rev-parse', 'HEAD')
       const head = await git(source, 'rev-parse', 'HEAD')
-      const integrated = await git(source, 'merge-base', '--is-ancestor', tip, head).then(
-        () => true,
-        () => false,
-      )
+      const integrated = await contains(source, tip, head)
       let result: LandResult = {
         text: 'Nothing to land.',
         landed: tip,
@@ -793,12 +710,7 @@ export function workspaces(host: Host) {
         files: [],
       }
       if (!integrated) {
-        if (
-          !(await git(source, 'merge-base', '--is-ancestor', head, tip).then(
-            () => true,
-            () => false,
-          ))
-        )
+        if (!(await contains(source, head, tip)))
           throw new Error(
             `Target moved or diverged; update the workspace onto ${workspace.target} and verify again`,
           )
@@ -850,7 +762,7 @@ export function workspaces(host: Host) {
     if (workspace.state !== 'ready') throw new Error(`Workspace is ${workspace.state}`)
     const dirty = await git(workspace.path, 'status', '--porcelain')
     if (dirty) throw new Error(`Worktree is dirty:\n${dirty}`)
-    if ((await git(workspace.path, 'symbolic-ref', '--short', 'HEAD')) !== workspace.branch)
+    if ((await currentBranch(workspace.path)) !== workspace.branch)
       throw new Error('Workspace branch changed')
     const tip = await git(workspace.path, 'rev-parse', 'HEAD')
     const path = await landerPath(host.home, workspace.source, await host.projectSettings())
@@ -865,14 +777,7 @@ export function workspaces(host: Host) {
       const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
       const { source, target } = index.items[String(id)]
       const idleReadBeforeWrites = await landerIdle(tx, index, source)
-      const running = index.landers[source]
-      const sleepingBetweenPullRequestPolls =
-        !idleReadBeforeWrites &&
-        running !== undefined &&
-        (await tx.task(running))?.state.status === 'sleeping'
-          ? running
-          : undefined
-      const lander = await ensureLanderBeforeWrites(tx, index, source, target, path)
+      const lander = await ensureLanderBeforeWrites(tx, index, source, path)
       const queued = index.queue.find(
         (item) => item.conversationId === id && item.tip === tip && item.state === 'queued',
       )
@@ -891,7 +796,6 @@ export function workspaces(host: Host) {
       if (!queued) {
         await log(tx, lander, entry, { step: 'queued' })
         index.queue.push(entry)
-        await host.emit(tx, SubmissionQueued, { submission: entry.id, conversationId: id })
         delete index.items[String(id)].landedOpen
       }
       if (idleReadBeforeWrites) await startIdleLander(tx, index, source)
@@ -899,33 +803,24 @@ export function workspaces(host: Host) {
         .filter((item) => item.source === source)
         .findIndex((item) => item.id === entry.id)
       return {
-        sleeping: sleepingBetweenPullRequestPolls,
         id: entry.id,
         position: position + 1,
         lander,
         text: `Submitted ${tip.slice(0, 7)} as ${entry.id}, position ${position + 1} in the ${target} queue. A failure comes back here; a landing reaches whoever started you and concludes you unless work is still under way. Log: lander conversation #${lander}.`,
       }
     }, context)
-    const { sleeping, ...submitted } = result
-    if (sleeping !== undefined) {
-      await host.harness().abortTask(sleeping, context)
-      await host.harness().waitForTask(sleeping, context)
-      await resume(context)
-    }
     host.harness().resume()
-    return submitted
+    return result
   }
-  async function unavailable(id: ConversationId, context: Context, retrySetup = false) {
+  async function unavailable(id: ConversationId, context: Context) {
     let workspace = await get(id, context)
     if (!workspace) return undefined
     if (workspace.state === 'failed') {
-      if (!retrySetup)
-        return `Workspace setup failed: ${workspace.error}; fix the cause, then call \`workspace status\` to retry the setup`
       const kept = await ready(id, context, true)
       if (kept) return `Workspace setup failed and its checkout keeps changes: ${kept.reason ?? ''}`
       workspace = (await get(id, context))!
       if (workspace.state === 'failed')
-        return `Workspace setup failed: ${workspace.error}; fix the cause, then call \`workspace status\` to retry the setup`
+        return `Workspace setup failed: ${workspace.error}; fix the cause, then call a tool again to retry the setup`
     }
     if (workspace.state === 'removed') {
       const kept = await ready(id, context)
@@ -963,31 +858,14 @@ export function workspaces(host: Host) {
           }, context)
         } else if (
           workspace.state !== 'removed' &&
-          !(
-            retryFailed &&
-            workspace.state === 'failed' &&
-            !(await lstat(workspace.path).catch((error: NodeJS.ErrnoException) => {
-              if (error.code !== 'ENOENT') throw error
-              return undefined
-            }))
-          )
+          !(retryFailed && workspace.state === 'failed' && !(await onDisk(workspace.path)))
         )
           return false
         const remaining = await finishRemoval(id, workspace, context)
         if (remaining) return remaining
         const exists = Boolean(await git(workspace.source, 'branch', '--list', workspace.branch))
         const preserve =
-          exists &&
-          !(await git(
-            workspace.source,
-            'merge-base',
-            '--is-ancestor',
-            workspace.branch,
-            workspace.target,
-          ).then(
-            () => true,
-            () => false,
-          ))
+          exists && !(await contains(workspace.source, workspace.branch, workspace.target))
         const base = await git(
           workspace.source,
           'rev-parse',
@@ -997,14 +875,7 @@ export function workspaces(host: Host) {
           const savedIndex = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
           if (parent) {
             const source = savedIndex.items[parent]
-            if (
-              source.state !== 'ready' ||
-              !(await lstat(source.path).catch((error: NodeJS.ErrnoException) => {
-                if (error.code !== 'ENOENT') throw error
-                return undefined
-              }))
-            )
-              return true
+            if (source.state !== 'ready' || !(await onDisk(source.path))) return true
           }
           const saved = savedIndex.items[String(id)]
           saved.base = base
@@ -1013,7 +884,7 @@ export function workspaces(host: Host) {
           delete saved.landed
           await tx.createTask(
             Preparation,
-            { id, reset: true, preserve, ...(retryFailed ? { retried: true } : {}) },
+            { id, reset: true, preserve },
             { conversationId: id, ownership: { kind: 'conversation' }, background: true },
           )
           return false
@@ -1049,12 +920,10 @@ export function workspaces(host: Host) {
   return {
     Preparation,
     Lander,
-    PullRequestWait,
     resume,
     standLander,
     started: tasksStartedByThisModule,
     get,
-    serialize: serializeSourceWrites,
     unavailable,
     land,
     submit,
@@ -1063,27 +932,6 @@ export function workspaces(host: Host) {
     release,
     settleLanded,
     sweep,
-    async openPullRequests(tx: Tx) {
-      const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
-      return copyJson(index.queue.filter((item) => item.state === 'pr')) as QueueEntry[]
-    },
-    async carryPullRequests(tx: Tx, entries: QueueEntry[], chapter: string, to: ConversationId) {
-      const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
-      for (const entry of entries)
-        if (!index.queue.some((item) => item.id === entry.id))
-          index.queue.push({
-            ...entry,
-            subject: {
-              ...entry.subject,
-              title: entry.subject?.title ?? `#${entry.conversationId}`,
-            },
-            carried: { chapter: entry.carried?.chapter ?? chapter, to },
-          })
-    },
-    async pollCarried(context: Context) {
-      await standLander(context)
-      await resume(context)
-    },
     async create(tx: Tx, id: ConversationId, cwd: string) {
       if (
         !host.extensions().some((extension) => extension.name === 'workspaces' && extension.enabled)
@@ -1137,15 +985,8 @@ export function workspaces(host: Host) {
         ),
         tip: hasCheckout ? await git(workspace.path, 'rev-parse', 'HEAD') : null,
         sourceTip: await git(workspace.source, 'rev-parse', 'HEAD'),
-        currentBranch: hasCheckout
-          ? ((await git(workspace.path, 'symbolic-ref', '--quiet', '--short', 'HEAD').catch(
-              ignoring(isExitCode(1)),
-            )) ?? null)
-          : null,
-        sourceBranch:
-          (await git(workspace.source, 'symbolic-ref', '--quiet', '--short', 'HEAD').catch(
-            ignoring(isExitCode(1)),
-          )) ?? null,
+        currentBranch: hasCheckout ? ((await currentBranch(workspace.path)) ?? null) : null,
+        sourceBranch: (await currentBranch(workspace.source)) ?? null,
       }
     },
     async discard(id: ConversationId, context: Context) {
@@ -1195,18 +1036,7 @@ export function workspaces(host: Host) {
             const tip = await git(workspace.path, 'rev-parse', 'HEAD')
             if (await git(workspace.path, 'status', '--porcelain')) stats.dirty++
             if (tip === workspace.base) stats.fresh++
-            else if (
-              await git(
-                workspace.source,
-                'merge-base',
-                '--is-ancestor',
-                tip,
-                `refs/heads/${workspace.target}`,
-              ).then(
-                () => true,
-                () => false,
-              )
-            )
+            else if (await contains(workspace.source, tip, `refs/heads/${workspace.target}`))
               stats.landed++
             else stats.ahead++
           }

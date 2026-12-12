@@ -118,6 +118,7 @@ export async function createSystem(
       notice(message)
     })
     value = {
+      draining: host.draining(),
       build: host.build(),
       project: {
         root: host.projectRoot,

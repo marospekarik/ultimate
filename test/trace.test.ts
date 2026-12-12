@@ -300,6 +300,13 @@ it('records a failed model call by classification only, never the provider messa
     'error stalled',
   )
   expect(classify('error', 'Request timed out.')).toBe('error timeout')
+  // A provider refusal failed every later turn of a conversation, and its rows read a bare `error`.
+  expect(classify('error', 'Cyber safeguards flagged this message as SENTINEL-PROMPT')).toBe(
+    'error flagged',
+  )
+  expect(classify('error', 'The model refused to complete the request')).toBe('error refused')
+  expect(classify('error', 'Provider finish_reason: content_filter')).toBe('error content_filter')
+  expect(classify('error', 'Provider stopped with: sensitive')).toBe('error sensitive')
 
   // A direct completeSimple call (health's pings) is one model row as well.
   faux.setResponses([fauxAssistantMessage('pong')])
@@ -628,10 +635,7 @@ it('queries older trace windows with since and until past newer activity', async
   expect(names({ since: iso(0), until: iso(5), limit: 2 })).toEqual(['call-1', 'call-2'])
   expect(() => trace.reader.query({ since: 'not-a-time' })).toThrow('Invalid since')
   expect(() => trace.reader.query({ until: 'not-a-time' })).toThrow('Invalid until')
-  expect(names({ since: Date.parse(iso(0)), until: Date.parse(iso(3)), limit: 10 })).toEqual([
-    'call-1',
-    'call-2',
-  ])
+  expect(() => trace.reader.query({ since: 123 as never })).toThrow('Invalid since')
   trace.close()
 })
 
@@ -731,44 +735,6 @@ it('names a failed shell command by its exit code, from the error diagnostic', a
   const [bashRow] = trace.reader.query().filter((row) => row.name === 'bash')
   expect(bashRow).toMatchObject({ ok: false, error: 'Command exited with code 2' })
   expect(bashRow).not.toHaveProperty('args')
-  trace.close()
-})
-
-it('counts rg and grep exit 1 (no match) as success, but not other commands or codes', async () => {
-  const exit = (code: number) => ({
-    isError: true,
-    structuredOutput: { output: '', truncated: false, exitCode: code },
-    diagnostics: [
-      { severity: 'error', code: 'exit_code', message: `Command exited with code ${code}` },
-    ],
-  })
-  const trace = callTrace(join(await temp(), 'trace.sqlite'))
-  trace.open()
-  const [bash] = trace.tools({
-    name: 'ext',
-    tools: [
-      {
-        name: 'bash',
-        execute: async (args: { command: string }) => exit(args.command.endsWith('2') ? 2 : 1),
-      } as never,
-    ],
-  }).tools!
-  for (const [i, command] of ['rg foo', 'grep -r x .', 'rg foo 2', 'make 1'].entries())
-    await bash.execute(
-      { command },
-      {
-        conversationId: 1,
-        taskId: 1,
-        callId: `c${i}`,
-        getTask: async () => ({ input: model('call') }),
-      } as never,
-      {} as never,
-    )
-  const ok = trace.reader
-    .query()
-    .filter((row) => row.name === 'bash')
-    .map((row) => row.ok)
-  expect(ok).toEqual([true, true, false, false])
   trace.close()
 })
 

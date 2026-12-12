@@ -1,4 +1,4 @@
-import { readdir, readFile, rm } from 'node:fs/promises'
+import { readdir, readFile, realpath, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { clampThinkingLevel } from '@earendil-works/pi-ai'
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
@@ -36,8 +36,6 @@ export interface AgentDefinition {
   skills?: string[]
   isolate?: 'none' | 'worktree'
   resident?: boolean
-  front?: boolean
-  chapters?: 'continue' | 'fresh'
   fast?: boolean
   summaries?: boolean
   title?: string
@@ -167,11 +165,7 @@ export function definitionAgent(
     thinking?: ModelThinkingLevel
   } = {},
 ): AgentChange {
-  const excludeTools = [
-    ...excluded,
-    ...(definition?.denyTools ?? []),
-    ...(definition?.name === 'ultimate' ? [] : ['tell']),
-  ]
+  const excludeTools = [...excluded, ...(definition?.denyTools ?? [])]
   const familyResolvedModelOrOwnPin = definition?.runs ? definition.runs.model : definition?.model
   const loggedInPin = hasLogin(modelRuntime.getAvailableSnapshot(), familyResolvedModelOrOwnPin)
     ? familyResolvedModelOrOwnPin
@@ -239,8 +233,6 @@ const fields = new Set([
   'skills',
   'isolate',
   'resident',
-  'front',
-  'chapters',
   'fast',
   'summaries',
   'title',
@@ -256,8 +248,6 @@ function parseSettings(frontmatter: Record<string, unknown>): Partial<
     | 'family'
     | 'isolate'
     | 'resident'
-    | 'front'
-    | 'chapters'
     | 'fast'
     | 'summaries'
     | 'denyTools'
@@ -276,8 +266,6 @@ function parseSettings(frontmatter: Record<string, unknown>): Partial<
     family,
     isolate,
     resident,
-    front,
-    chapters,
     fast,
     summaries,
     denyTools,
@@ -305,9 +293,6 @@ function parseSettings(frontmatter: Record<string, unknown>): Partial<
     throw new Error('isolate must be none or worktree')
   if (resident !== undefined && typeof resident !== 'boolean')
     throw new Error('resident must be a boolean')
-  if (front !== undefined && typeof front !== 'boolean') throw new Error('front must be a boolean')
-  if (chapters !== undefined && chapters !== 'continue' && chapters !== 'fresh')
-    throw new Error('chapters must be continue or fresh')
   if (fast !== undefined && typeof fast !== 'boolean') throw new Error('fast must be a boolean')
   if (summaries !== undefined && typeof summaries !== 'boolean')
     throw new Error('summaries must be a boolean')
@@ -324,8 +309,6 @@ function parseSettings(frontmatter: Record<string, unknown>): Partial<
     ...(family ? { family: family } : {}),
     ...(isolate ? { isolate: isolate } : {}),
     ...(resident !== undefined ? { resident: resident } : {}),
-    ...(front !== undefined ? { front } : {}),
-    ...(chapters === undefined ? {} : { chapters }),
     ...(fast !== undefined ? { fast } : {}),
     ...(summaries !== undefined ? { summaries } : {}),
     ...(denyTools !== undefined ? { denyTools } : {}),
@@ -335,8 +318,6 @@ function parseSettings(frontmatter: Record<string, unknown>): Partial<
     ...(tint !== undefined ? { tint } : {}),
   }
 }
-
-const FRONT_RESIDENT = 'front needs resident: true'
 
 const isTools = (tools: unknown): tools is string[] =>
   Array.isArray(tools) && tools.every((tool) => typeof tool === 'string')
@@ -360,7 +341,6 @@ export function parseDefinition(
   if (!description) throw new Error('description is required')
   if (tools !== undefined && !isTools(tools)) throw new Error('tools must be a list of tool names')
   if (!body) throw new Error('Instructions are required')
-  if (settings.front && !settings.resident) throw new Error(FRONT_RESIDENT)
   return {
     name,
     description,
@@ -453,7 +433,9 @@ export async function agentRoots(ultimateRoot: string, projectRoot: string, user
       .filter((extension) => extension.files.includes('agents'))
       .map((extension) => ({ source: 'builtin' as const, path: join(extension.path, 'agents') })),
     { source: 'user' as const, path: join(userHome, '.ultimate/agents') },
-    ...(trust.decision === true ? [{ source: 'project' as const, path: projectAgents }] : []),
+    ...(trust.decision === true && !(await sharesUserAgents(projectRoot, userHome))
+      ? [{ source: 'project' as const, path: projectAgents }]
+      : []),
   ]
   return Object.assign(roots, { errors })
 }
@@ -554,7 +536,7 @@ export async function discoverAgents(
           const heading = source === 'user' ? 'User additions' : 'Project additions'
           const { model: _pin, ...unpinned } = base
           const familyReplacesEarlierPin = overlay.settings.family && !overlay.settings.model
-          const merged = {
+          definitions.set(overlay.name, {
             ...(familyReplacesEarlierPin ? unpinned : base),
             ...overlay.settings,
             ...(overlay.settings.denyTools
@@ -573,9 +555,7 @@ export async function discoverAgents(
               ? `${base.instructions}\n\n## ${heading}\n\n${overlay.instructions}`
               : base.instructions,
             overlays: [...(base.overlays ?? []), path],
-          }
-          if (merged.front && !merged.resident) throw new Error(FRONT_RESIDENT)
-          definitions.set(overlay.name, merged)
+          })
           continue
         }
         const definition = readDefinition(text, path, modelRuntime)
@@ -611,8 +591,6 @@ export interface DefinitionFields {
   skills?: string[]
   isolate?: 'none' | 'worktree'
   resident?: boolean
-  front?: boolean
-  chapters?: 'continue' | 'fresh'
   fast?: boolean
   summaries?: boolean
   title?: string
@@ -652,8 +630,6 @@ export function serializeDefinition(
     ...(frontmatter.skills ? [`skills: ${toolList(frontmatter.skills)}`] : []),
     ...(frontmatter.isolate === 'worktree' ? ['isolate: worktree'] : []),
     ...(frontmatter.resident !== undefined ? [`resident: ${frontmatter.resident}`] : []),
-    ...(frontmatter.front ? ['front: true'] : []),
-    ...(frontmatter.chapters ? [`chapters: ${frontmatter.chapters}`] : []),
     ...(frontmatter.fast ? ['fast: true'] : []),
     ...(frontmatter.summaries === false ? ['summaries: false'] : []),
     ...(frontmatter.title ? [`title: ${scalar(frontmatter.title)}`] : []),
@@ -663,10 +639,25 @@ export function serializeDefinition(
   return `---\n${lines.join('\n')}\n---\n\n${instructions.trim()}\n`
 }
 
-function scopeRoot(scope: 'user' | 'project', projectRoot: string, userHome: string) {
+export async function sharesUserAgents(projectRoot: string, userHome: string) {
+  for (const suffix of ['.ultimate/agents', '.ultimate', '']) {
+    try {
+      return (
+        (await realpath(join(projectRoot, suffix))) === (await realpath(join(userHome, suffix)))
+      )
+    } catch (error) {
+      if (!isMissing(error)) throw error
+    }
+  }
+  return false
+}
+
+async function scopeRoot(scope: 'user' | 'project', projectRoot: string, userHome: string) {
   if (scope === 'user') return join(userHome, '.ultimate/agents')
   if (!useProjectSetup(projectRoot, userHome))
     throw new Error("Choose this project's local setup before saving project definitions")
+  if (await sharesUserAgents(projectRoot, userHome))
+    throw new Error("This project's .ultimate/agents is ~/.ultimate/agents: save to user")
   return join(projectRoot, '.ultimate/agents')
 }
 
@@ -678,7 +669,7 @@ export async function saveDefinition(
   frontmatter: DefinitionFields,
   instructions: string,
 ) {
-  const directory = scopeRoot(scope, roots.projectRoot, roots.userHome)
+  const directory = await scopeRoot(scope, roots.projectRoot, roots.userHome)
   const text = serializeDefinition(name, frontmatter, instructions)
   const validatedBeforePathWrite = readDefinition(text, join(directory, `${name}.md`), modelRuntime)
   await writeTextAtomically(validatedBeforePathWrite.path, text)
@@ -695,7 +686,7 @@ export async function saveOverlay(
 ) {
   if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error('name must be a nonempty identifier')
   const { ultimateRoot, projectRoot, userHome } = roots
-  const directory = scopeRoot(scope, projectRoot, userHome)
+  const directory = await scopeRoot(scope, projectRoot, userHome)
   const current = (
     await discoverAgents(ultimateRoot, projectRoot, userHome, modelRuntime)
   ).definitions.find((definition) => definition.name === name)
@@ -740,10 +731,6 @@ export async function saveOverlay(
     settings.push(`isolate: ${form.isolate ?? 'none'}`)
   if ((form.resident ?? false) !== (base.resident ?? false))
     settings.push(`resident: ${form.resident ?? false}`)
-  if ((form.front ?? false) !== (base.front ?? false))
-    settings.push(`front: ${form.front ?? false}`)
-  if ((form.chapters ?? 'continue') !== (base.chapters ?? 'continue'))
-    settings.push(`chapters: ${form.chapters ?? 'continue'}`)
   if ((form.fast ?? false) !== (base.fast ?? false)) settings.push(`fast: ${form.fast ?? false}`)
   if ((form.summaries ?? true) !== (base.summaries ?? true))
     settings.push(`summaries: ${form.summaries ?? true}`)
@@ -797,7 +784,7 @@ export async function deleteDefinition(
   name: string,
 ) {
   if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error('name must be a nonempty identifier')
-  const path = join(scopeRoot(scope, roots.projectRoot, roots.userHome), `${name}.md`)
+  const path = join(await scopeRoot(scope, roots.projectRoot, roots.userHome), `${name}.md`)
   try {
     await rm(path)
   } catch (error) {

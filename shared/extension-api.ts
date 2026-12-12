@@ -38,13 +38,9 @@ export const defaultOff: readonly string[] = [
   'cloud',
   'parallel',
   'tailscale',
-  'cf-access',
-  'health',
   'classify',
-  'phase',
   'sounds',
   'push',
-  'viewers',
   'showme',
 ]
 

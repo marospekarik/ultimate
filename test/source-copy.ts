@@ -15,10 +15,8 @@ export async function linkDependencies(root: string) {
 export async function copySource(root: string) {
   await cp(resolve('.'), root, {
     recursive: true,
-    filter: (path) => {
-      const parts = path.slice(resolve('.').length + 1).split('/')
-      return !['.git', 'node_modules'].includes(parts[0]) && parts[2] !== 'test'
-    },
+    filter: (path) =>
+      !['.git', 'node_modules'].includes(path.slice(resolve('.').length + 1).split('/')[0]),
   })
   await linkDependencies(root)
   const config = join(root, 'vite.config.ts')

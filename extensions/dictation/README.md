@@ -20,11 +20,10 @@ Dictation: a mic button in every prompt box records speech and puts its transcri
   installed iOS home-screen app. The page shares one microphone across prompt boxes and Side chat. It releases the
   microphone after each recording unless a side chat is active. The microphone needs a secure page: the tailnet
   URL or localhost.
-- **Transcription** is the `transcribe` action (`{ audio: base64, mimeType }` → `{ text }`). `transcribe` in
-  `lib/transcribe.ts` picks the transcriber for both this action and Side chat's voice turns, and is the one place that
-  knows both cloud endpoints: the ChatGPT login posts to `https://chatgpt.com/backend-api/transcribe` with
-  `gpt-transcribe`, an API key to OpenAI's documented `https://api.openai.com/v1/audio/transcriptions` with
-  `gpt-4o-mini-transcribe` (`openaiTranscribe` in `lib/openai.ts`). Recordings up to 8 MB are accepted.
+- **Transcription** is the `transcribe` action (`{ audio: base64, mimeType }` → `{ text }`), which posts the audio to
+  OpenAI's documented `https://api.openai.com/v1/audio/transcriptions` with `gpt-4o-mini-transcribe`
+  (`openaiTranscribe` in `lib/openai.ts` is the one place that knows the endpoint). Recordings up to 8 MB are accepted.
+  `transcribe` in `lib/transcribe.ts` picks the transcriber for both this action and Side chat's voice turns.
 - **Local transcriber:** with `"dictation": { "command": "my-transcriber --flag" }` in `~/.ultimate/settings.json`,
   every transcription writes the recording to a temp file and runs `sh -c '<command> "$1"'` with its path as the
   last argument, so the path is quoted and the command can carry flags or quotes of its own. The trimmed stdout is the
@@ -51,17 +50,13 @@ Dictation: a mic button in every prompt box records speech and puts its transcri
   cut off by a restart, or one that failed, runs again. Silence answers `''`. Segment audio waits in
   `<home>/dictation/<take>/` only until its segment settles: settling queues a durable removal task, and opening the
   host removes any left behind except inputs of segments still running; the document forgets a take an hour after it
-  started once none of its segments runs. It works with a local command, the ChatGPT login or an API key (which then bills each segment and the final pass).
-- **Cloud credentials, best first:** the ChatGPT login Pi holds (`openai-codex`, Pi refreshes it), which spends no API
-  credits; then an OpenAI API key: the `OPENAI_API_KEY` secret (⌘K → Secrets), else an API key Pi's `openai` provider
-  holds while it points at OpenAI's own endpoint. Both stay on the server and are never logged or returned. Only a 401,
-  403 or 429 from the login passes over to the key. Without either and without a local command, `status` answers
-  `{ available: false, reason }`, the button is dimmed, and tapping it opens the secret's row in the Secrets panel. A
-  completed provider login emits `auth:changed`, which the button answers by asking `status` again.
+  started once none of its segments runs. It works with a local command or OpenAI (which then bills each segment and the final pass).
+- **Key:** the `OPENAI_API_KEY` secret (⌘K → Secrets), else an API key Pi's `openai` provider holds while it points at OpenAI's own endpoint. The key is never
+  logged or returned. Without one and without a local command, `status` answers `{ available: false, reason }`, the button is dimmed, and tapping it
+  opens the secret's row in the Secrets panel.
 
-`chatgpt.com/backend-api/transcribe` is ChatGPT's own endpoint, not a documented API, and the Cloudflare in front of it
-can answer a session it dislikes with a challenge; the API key stays the documented path. Live voice is different: the
-login is refused for OpenAI's live sessions (`HTTP 403 Voice session access denied.`), so `voice-live` needs the key.
+The ChatGPT login (`openai-codex`) cannot transcribe from a server: `chatgpt.com/backend-api/transcribe` answers every
+non-browser request with a Cloudflare challenge (bb hits the same wall), so voice uses the API key instead.
 
 The button is the provider of the SDK's `Dictation` point, which every `PromptBox` renders: the box hands it its
 conversation, an `insert` that writes into that same box, a `level` for its hairline and an optional `sink` to receive

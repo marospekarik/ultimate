@@ -1,16 +1,13 @@
-import { chmod, copyFile, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, expect, it } from 'vitest'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { git } from '../../../../lib/git.ts'
+import { readSettings, userSettingsPath } from '../../../../lib/settings.ts'
 import { context } from '../../../../server/harness.ts'
 import { Standing } from '../../../subagents/api.ts'
 import { Workspaces } from '../../../workspaces/workspaces.ts'
-import { eventHost, fauxServer, post, sourceCopy, temp } from '../../../../test/helpers.ts'
-import { Applied } from '../../refs.ts'
-import { RESTORE_PREFIX } from '../../../../lib/merge.ts'
-import { cloneLock, gitIn, gitPath, withLock } from '../../../../lib/clone.ts'
-import { pace } from '../../../../lib/timers.shared.ts'
+import { fauxServer, post, sourceCopy, temp } from '../../../../test/helpers.ts'
 
 const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
 afterAll(async () => {
@@ -20,75 +17,24 @@ afterAll(async () => {
 const commit = (root: string, ...args: string[]) =>
   git(root, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', ...args)
 
-/** A copy of Ultimate whose `main` has one commit of its own and lacks one new commit on origin. With
- * `conflict`, both commits touch the same file, so merging them would conflict. */
-async function diverged(home: string, conflict = false) {
+/** A copy of Ultimate whose `main` has one commit of its own and lacks one new commit on origin. */
+async function diverged(home: string) {
   const root = await sourceCopy(home)
+  // This repository's own project settings turn update off; the copy tests it with none.
+  await rm(join(root, '.ultimate/settings.json'))
   await git(root, 'init', '-q', '-b', 'main')
-  // A merge commit needs an identity; the empty commits below carry theirs on the command line.
-  await git(root, 'config', 'user.email', 't@example.com')
-  await git(root, 'config', 'user.name', 'Test')
   await git(root, 'add', '-A')
-  if (conflict) await writeFile(join(root, 'CONFLICT.md'), 'base\n')
   await commit(root, '-m', 'base')
   const upstream = join(home, 'upstream.git')
   await git(home, 'clone', '-q', '--bare', root, upstream)
   await git(root, 'remote', 'add', 'origin', upstream)
-  if (conflict) {
-    await writeFile(join(root, 'CONFLICT.md'), 'upstream\n')
-    await git(root, 'add', '-A')
-  }
   await commit(root, '--allow-empty', '-m', 'upstream')
   await git(root, 'push', '-q', 'origin', 'HEAD:main')
   await git(root, 'reset', '-q', '--hard', 'HEAD~1')
-  if (conflict) {
-    await writeFile(join(root, 'CONFLICT.md'), 'local\n')
-    await git(root, 'add', '-A')
-  }
   await commit(root, '--allow-empty', '-m', 'local')
   await git(root, 'fetch', '-q', 'origin')
   await git(root, 'remote', 'set-head', 'origin', 'main')
   return root
-}
-
-/** Make the installed lockfile match `pnpm-lock.yaml`, so an update skips `pnpm install`. */
-async function installMatches(root: string) {
-  await mkdir(join(root, 'node_modules/.pnpm'), { recursive: true })
-  await copyFile(join(root, 'pnpm-lock.yaml'), join(root, 'node_modules/.pnpm/lock.yaml'))
-}
-
-/** A fake `pnpm` first on PATH: `check` exits `status`, everything else exits 0; its calls are recorded. */
-async function fakePnpm(home: string, status: number) {
-  const dir = join(home, 'bin')
-  const log = join(home, 'pnpm-calls')
-  await mkdir(dir, { recursive: true })
-  const script = join(dir, 'pnpm')
-  await writeFile(
-    script,
-    [
-      '#!/bin/sh',
-      `echo "$1" >> ${JSON.stringify(log)}`,
-      'if [ "$1" = check ]; then',
-      `  echo "vp check: ${status === 0 ? 'all green' : 'a type error in src.ts'}" ${status === 0 ? '' : '>&2'}`,
-      `  exit ${status}`,
-      'fi',
-      'exit 0',
-      '',
-    ].join('\n'),
-  )
-  await chmod(script, 0o755)
-  return {
-    /** Put the fake on PATH; the returned function restores the real one. */
-    enter: () => {
-      const path = process.env.PATH
-      process.env.PATH = `${dir}:${path}`
-      return () => {
-        process.env.PATH = path!
-      }
-    },
-    /** The commands the fake saw, in order. */
-    calls: async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean),
-  }
 }
 
 async function serve(home: string, ultimateRoot: string, projectRoot: string) {
@@ -111,8 +57,6 @@ it.concurrent('asks @ultimate once to merge origin into a diverged clone that is
     branch: 'main',
     ahead: 1,
     behind: 1,
-    diverged: true,
-    conflicts: false,
     refused: 'main has diverged from origin/main',
     merge: true,
   })
@@ -158,6 +102,7 @@ it.concurrent('offers no merge where the clone is not the project', async () => 
   const project = join(home, 'project')
   await mkdir(project)
   const server = await serve(home, root, project)
+  await post(server, '/api/extensions/update/actions/set-channel', { args: { channel: 'nightly' } })
   const state = await post(server, '/api/extensions/update/actions/state', {})
   expect(state.data.result).toMatchObject({ refused: 'main has diverged from origin/main' })
   expect(state.data.result.merge).toBeUndefined()
@@ -165,120 +110,92 @@ it.concurrent('offers no merge where the clone is not the project', async () => 
   expect(merge.status).not.toBe(200)
 })
 
-// A restart-after-update automation fired on every update: its where-filter cannot read the nested layers.
-it.concurrent('says in update.applied whether the update changed the core', async () => {
+it.concurrent('persists channel switches, guards migrations pre-switch, hands guides to @ultimate, and applies with allowMigration', async () => {
   const home = await temp()
   const root = await sourceCopy(home)
+  await rm(join(root, '.ultimate/settings.json'))
   await git(root, 'init', '-q', '-b', 'main')
   await git(root, 'add', '-A')
   await commit(root, '-m', 'base')
+  const baseHead = await git(root, 'rev-parse', 'HEAD')
   const upstream = join(home, 'upstream.git')
   await git(home, 'clone', '-q', '--bare', root, upstream)
   await git(root, 'remote', 'add', 'origin', upstream)
-  await writeFile(join(root, 'server/added.ts'), 'export {}\n')
-  await git(root, 'add', '-A')
-  await commit(root, '-m', 'core')
-  await git(root, 'push', '-q', 'origin', 'HEAD:main')
-  await git(root, 'reset', '-q', '--hard', 'HEAD~1')
   await git(root, 'fetch', '-q', 'origin')
-  await git(root, 'branch', '-q', '--set-upstream-to', 'origin/main')
   await git(root, 'remote', 'set-head', 'origin', 'main')
-  await rm(join(root, 'node_modules/.pnpm'))
-  await mkdir(join(root, 'node_modules/.pnpm'))
-  await copyFile(join(root, 'pnpm-lock.yaml'), join(root, 'node_modules/.pnpm/lock.yaml'))
-  const server = await serve(home, root, root)
-  const updated = await post(server, '/api/extensions/update/actions/update', {})
-  expect(updated.data.result).toMatchObject({ ok: true, commits: 1 })
-  const [applied] = await eventHost(() => server.harness, 'test').eventLog.recent({
-    events: [Applied],
-  })
-  expect(applied.data).toMatchObject({ needsRestart: true, layers: { core: true } })
-})
 
-it.concurrent('refuses an update whose merge would conflict, leaving the clone untouched', async () => {
-  const home = await temp()
-  const root = await diverged(home, true)
-  const server = await serve(home, root, root)
+  // Prepare an upstream working clone to push tagged releases + migration guide.
+  const pusher = join(home, 'pusher')
+  await git(home, 'clone', '-q', upstream, pusher)
+  await git(pusher, 'tag', 'v2026.12.0')
+  await git(pusher, 'push', '-q', 'origin', 'v2026.12.0')
+  await mkdir(join(pusher, 'migrations'), { recursive: true })
+  await writeFile(
+    join(pusher, 'migrations/2026.12.1-breaking.md'),
+    '# 2026.12.1 Breaking Change\nBack up settings before switching.\n',
+  )
+  const pkg = await readFile(join(pusher, 'package.json'), 'utf8')
+  await writeFile(
+    join(pusher, 'package.json'),
+    pkg.replace('"version": "2026.12.0"', '"version": "2026.12.1"'),
+  )
+  await git(pusher, 'add', '-A')
+  await commit(pusher, '-m', 'release 2026.12.1 with migration')
+  const vNext = await git(pusher, 'rev-parse', 'HEAD')
+  await git(pusher, 'tag', '-a', 'v2026.12.1', '-m', 'Release 2026.12.1')
+  await git(pusher, 'push', '-q', 'origin', 'main', 'v2026.12.1')
+
+  const project = join(home, 'project')
+  await mkdir(project)
+  const server = await serve(home, root, project)
+
+  // Before fetching, update catches the newly pushed migration *after* fetch and refuses without moving HEAD!
+  const refusedBeforeCheck = await post(server, '/api/extensions/update/actions/update', {})
+  expect(refusedBeforeCheck.status).toBe(200)
+  expect(refusedBeforeCheck.data.result).toMatchObject({ ok: false })
+  expect(refusedBeforeCheck.data.result.refused).toContain('migrations/2026.12.1-breaking.md')
+  expect(refusedBeforeCheck.data.result.refused).toContain('allowMigration: true')
+  expect(await git(root, 'rev-parse', 'HEAD')).toBe(baseHead)
+
+  // State now reflects stable channel + v2026.12.1 + migration guide.
   const state = await post(server, '/api/extensions/update/actions/state', {})
-  expect(state.data.result).toMatchObject({ diverged: true, conflicts: true, merge: true })
-  const mine = await git(root, 'rev-parse', 'HEAD')
-  const updated = await post(server, '/api/extensions/update/actions/update', {})
-  expect(updated.status).toBe(200)
-  expect(updated.data.result).toMatchObject({ ok: false })
-  expect(updated.data.result.refused).toContain('would conflict')
-  expect(await git(root, 'rev-parse', 'HEAD')).toBe(mine)
-  expect(await git(root, 'for-each-ref', `${RESTORE_PREFIX}*`)).toBe('')
-})
-
-it('merges a diverged clone through Update now, checks it and offers the undo', async () => {
-  const home = await temp()
-  const root = await diverged(home)
-  await installMatches(root)
-  const fake = await fakePnpm(home, 0)
-  const server = await serve(home, root, root)
-  const mine = await git(root, 'rev-parse', 'HEAD')
-  const restore = fake.enter()
-  const updated = await post(server, '/api/extensions/update/actions/update', {})
-  restore()
-  expect(updated.status).toBe(200)
-  expect(updated.data.result).toMatchObject({ ok: true, merged: true, check: 'passed' })
-  // A merge commit that keeps the local commit and takes origin's, under a restore ref at where it stood.
-  expect((await git(root, 'cat-file', '-p', 'HEAD')).match(/^parent /gm)).toHaveLength(2)
-  expect(await git(root, 'merge-base', '--is-ancestor', mine, 'HEAD')).toBe('')
-  const ref = updated.data.result.restore as string
-  expect(ref.startsWith(RESTORE_PREFIX)).toBe(true)
-  expect(await git(root, 'rev-parse', ref)).toBe(mine)
-  // The install was skipped and the check ran once, on the merged result.
-  expect(await fake.calls()).toEqual(['check'])
-  const state = await post(server, '/api/extensions/update/actions/state', {})
-  expect(state.data.result.updated).toMatchObject({ ok: true, merged: true, check: 'passed' })
-})
-
-it('keeps a merged update whose check fails, offering @ultimate to fix it once', async () => {
-  const home = await temp()
-  const root = await diverged(home)
-  await installMatches(root)
-  const fake = await fakePnpm(home, 1)
-  const server = await serve(home, root, root)
-  const restore = fake.enter()
-  const updated = await post(server, '/api/extensions/update/actions/update', {})
-  restore()
-  expect(updated.data.result).toMatchObject({
-    ok: true,
-    merged: true,
-    check: 'failed',
-    fixable: true,
+  expect(state.data.result).toMatchObject({
+    channel: 'stable',
+    version: '2026.12.0',
+    targetVersion: '2026.12.1',
+    targetTag: 'v2026.12.1',
+    behind: 1,
+    migrations: ['migrations/2026.12.1-breaking.md'],
   })
-  expect(updated.data.result.checkError).toContain('type error')
-  // The merge stands: a two-parent commit at HEAD, undoable through the restore ref.
-  expect((await git(root, 'cat-file', '-p', 'HEAD')).match(/^parent /gm)).toHaveLength(2)
-  expect((updated.data.result.restore as string).startsWith(RESTORE_PREFIX)).toBe(true)
+
+  // Upgrade hands the guide pre-switch to @ultimate (even when projectRoot !== ultimateRoot) and deduplicates clicks.
   for (let click = 0; click < 2; click++) {
-    const fixed = await post(server, '/api/extensions/update/actions/merge', {})
-    expect(fixed.status).toBe(200)
+    const upgraded = await post(server, '/api/extensions/update/actions/upgrade', {})
+    expect(upgraded.status).toBe(200)
     await server.harness.waitForIdle(context)
   }
   const standing = await server.harness.snapshot(Standing, ROOT_CONVERSATION_ID, context)
   const conversation = (await server.harness.conversation(standing!.ultimate, context))!
   const messages = JSON.stringify((await conversation.context(context)).messages)
-  expect(messages.match(/the update merged origin into main in /g)).toHaveLength(1)
-  expect(messages).toContain('pnpm check fails')
-  expect(messages).toContain('workspace submit')
-})
+  expect(messages.match(/Upgrade with @ultimate:/g)).toHaveLength(1)
+  expect(messages).toContain('Back up settings before switching.')
+  expect(messages).toContain('allowMigration: true')
+  expect(await git(root, 'rev-parse', 'HEAD')).toBe(baseHead)
 
-// Another project's Ultimate updating the shared clone refused Update now at once instead of queueing it.
-it.concurrent('waits for another Ultimate updating the clone instead of refusing', async () => {
-  const home = await temp()
-  const root = await diverged(home)
-  await git(root, 'reset', '-q', '--hard', 'origin/main')
-  await installMatches(root)
-  const server = await serve(home, root, root)
-  const lock = await gitPath(gitIn(root), root, cloneLock)
-  let waiting: ReturnType<typeof post> | undefined
-  await withLock(lock, async () => {
-    waiting = post(server, '/api/extensions/update/actions/update', {})
-    await pace(300)
+  // Applying with allowMigration: true fast-forwards cleanly to v2026.12.1 on main.
+  const applied = await post(server, '/api/extensions/update/actions/update', {
+    args: { allowMigration: true },
   })
-  const updated = await waiting
-  expect(updated?.data.result).toMatchObject({ ok: true })
+  expect(applied.status).toBe(200)
+  expect(applied.data.result).toMatchObject({ ok: true, commits: 1 })
+  expect(await git(root, 'rev-parse', 'HEAD')).toBe(vNext)
+  expect(await git(root, 'symbolic-ref', '--short', 'HEAD')).toBe('main')
+
+  // Switching channel writes ~/.ultimate/settings.json.
+  const switched = await post(server, '/api/extensions/update/actions/set-channel', {
+    args: { channel: 'nightly' },
+  })
+  expect(switched.status).toBe(200)
+  expect(switched.data.result).toMatchObject({ channel: 'nightly' })
+  expect((await readSettings(userSettingsPath(home))).update).toEqual({ channel: 'nightly' })
 })

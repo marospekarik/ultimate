@@ -5,7 +5,6 @@ import { createRoot, createSignal, flush, Show } from 'solid-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parseConversationId } from '../../../../lib/ids.shared.ts'
 import type { StreamedView } from '../../../../shared/protocol.ts'
-import { events } from '../../../../web/src/sdk/events.ts'
 import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
@@ -185,21 +184,6 @@ function expectPointerDownPrevented(container: HTMLElement, label: string) {
   button!.dispatchEvent(event)
   expect(event.defaultPrevented).toBe(true)
 }
-
-it('offers the mic once a ChatGPT login arrives', async () => {
-  const reason =
-    'Voice needs a ChatGPT login or an OpenAI API key: sign in with ChatGPT, or add OPENAI_API_KEY in ⌘K → Secrets'
-  const container = await mount(13, { available: false, reason })
-  expect(container.querySelector('button[data-voice="blocked"]')).not.toBeNull()
-
-  harness.status = { available: true }
-  events.emit('auth:changed', undefined)
-  await settle()
-  flush()
-  expect(container.querySelector('button[data-voice="idle"]')?.getAttribute('aria-label')).toBe(
-    'Dictate into conversation #13',
-  )
-})
 
 it('records for an agent and transcribes into the same composer, leaving the editor focused', async ({
   onTestFinished,

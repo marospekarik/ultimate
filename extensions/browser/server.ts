@@ -72,16 +72,16 @@ export function screenshotFile(home: string, cwd: string, path?: string) {
   return resolve(cwd, path)
 }
 
+const droppedBrowserHint =
+  "The browser dropped its connection. If this repeats, a managed Mac's Chrome policy may disallow remote debugging (see extensions/browser/README.md): have the user run `npx playwright install chromium`, which Ultimate picks before Google Chrome; retrying does not fix it."
+
 const stepTimeoutMs = 30_000
 const untilTimeoutMs = 10_000
-const browserStepTimeoutMs = 10_000
 const maxUntilTimeoutMs = 120_000
 const closeTimeoutMs = 5_000
 
 function timeout(ms: number) {
-  return Object.assign(new Error(`timed out after ${ms / 1000}s`), {
-    name: 'TimeoutError',
-  })
+  return Object.assign(new Error(`timed out after ${ms / 1000}s`), { name: 'TimeoutError' })
 }
 
 function within<T>(ms: number, work: Promise<T>, error = timeout(ms)) {
@@ -202,11 +202,7 @@ export default function browserExtension(host: ExtensionHost) {
     return resource
   })
   const base = {
-    url: opt(
-      str({
-        description: 'Page to load; relative URLs resolve against this UI.',
-      }),
-    ),
+    url: opt(str({ description: 'Page to load; relative URLs resolve against this UI.' })),
     path: opt(
       str({
         description:
@@ -219,18 +215,9 @@ export default function browserExtension(host: ExtensionHost) {
         description: 'Viewport width in CSS pixels; default 1440, 375 for a phone.',
       }),
     ),
-    height: opt(
-      int({
-        minimum: 1,
-        description: 'Viewport height in CSS pixels; default 900.',
-      }),
-    ),
+    height: opt(int({ minimum: 1, description: 'Viewport height in CSS pixels; default 900.' })),
     timeoutMs: opt(
-      int({
-        minimum: 1,
-        description:
-          'Limit per step, load and capture; default 30000 for screenshot, 10000 for browser.',
-      }),
+      int({ minimum: 1, description: 'Limit per step, load and capture; default 30000.' }),
     ),
   }
   return defineExtension({
@@ -268,7 +255,7 @@ export default function browserExtension(host: ExtensionHost) {
       defineTool({
         name: 'browser',
         description:
-          "Drive a fresh browser page; returns each step's outcome, then an image unless screenshot: false. Steps time out after 10 s unless timeoutMs says otherwise. On an Ultimate page, drive controls with ui steps, not selectors: {ui: 'query', text} finds controls by label or row text with their ref, state and actions; {ui: 'act', steps: [{ref, action, args?}]} acts as the agent and returns what changed, e.g. [{ref: 'System', action: 'press'}]; {ui: 'snapshot'} lists up to 100 controls. send submits a prompt; until waits on state, never a guessed time: 'idle' (that conversation's turn done), 'quiet' (nothing busy, children included), {entry: kind} (the exact kind, like 'pi.assistant'), {event: name, where} or {ui: label, is?}. until fails after 10 s and reports what it saw; only a model turn ('idle', 'quiet', {entry: 'pi.assistant'}) takes a longer timeoutMs, at most 120000. click, fill, press and selector waits are for testing the interaction itself or non-ui-sdk pages; scope them to one card. eval reads what no control holds (transcript text, layout, styles), never to wait.",
+          "Drive a fresh browser page; returns each step's outcome, then an image unless screenshot: false. Steps time out after 30 s. On an Ultimate page, drive controls with ui steps, not selectors: {ui: 'query', text} finds controls by label or row text with their ref, state and actions; {ui: 'act', steps: [{ref, action, args?}]} acts as the agent and returns what changed, e.g. [{ref: 'System', action: 'press'}]; {ui: 'snapshot'} lists up to 100 controls. send submits a prompt; until waits on state, never a guessed time: 'idle' (that conversation's turn done), 'quiet' (nothing busy, children included), {entry: kind} (the exact kind, like 'pi.assistant'), {event: name, where} or {ui: label, is?}. until fails after 10 s and reports what it saw; only a model turn ('idle', 'quiet', {entry: 'pi.assistant'}) takes a longer timeoutMs, at most 120000. click, fill, press and selector waits are for testing the interaction itself or non-ui-sdk pages; scope them to one card. eval reads what no control holds (transcript text, layout, styles), never to wait.",
         parameters: obj({
           ...base,
           steps: arr(
@@ -297,23 +284,15 @@ export default function browserExtension(host: ExtensionHost) {
               obj({
                 ui: lit('query'),
                 text: opt(str()),
-                within: opt(
-                  str({
-                    description: 'A list component whose items to return.',
-                  }),
-                ),
+                within: opt(str({ description: 'A list component whose items to return.' })),
                 kind: opt(str({ description: 'One component kind, like select.' })),
               }),
               obj({
                 ui: lit('act'),
                 steps: arr(
                   obj({
-                    ref: str({
-                      description: 'A ref from snapshot, or the label.',
-                    }),
-                    action: str({
-                      description: 'One of the component’s actions.',
-                    }),
+                    ref: str({ description: 'A ref from snapshot, or the label.' }),
+                    action: str({ description: 'One of the component’s actions.' }),
                     args: opt(arr(unknown())),
                   }),
                   { minItems: 1 },
@@ -331,9 +310,7 @@ export default function browserExtension(host: ExtensionHost) {
                   obj({
                     ui: str({ description: 'A control’s exact label or ref.' }),
                     is: opt(
-                      map(unknown(), {
-                        description: 'State it must have, like {open: true}.',
-                      }),
+                      map(unknown(), { description: 'State it must have, like {open: true}.' }),
                     ),
                   }),
                 ]),
@@ -349,7 +326,6 @@ export default function browserExtension(host: ExtensionHost) {
             (sum, step) => sum + ('until' in step ? (step.timeoutMs ?? untilTimeoutMs) : 0),
             0,
           )
-          args.timeoutMs ??= browserStepTimeoutMs
           return run(args, waits, api, context, async (page, outcomes, png, guard) => {
             const ultimateControlsMounted = () =>
               guard(
@@ -430,9 +406,7 @@ export default function browserExtension(host: ExtensionHost) {
                     value = await guard(
                       page.evaluate(
                         ([text, conversation]) =>
-                          window.ultimate!.send(text, {
-                            conversation: conversation ?? undefined,
-                          }),
+                          window.ultimate!.send(text, { conversation: conversation ?? undefined }),
                         [step.send, step.conversation ?? null] as const,
                       ),
                     )
@@ -450,9 +424,7 @@ export default function browserExtension(host: ExtensionHost) {
                               })
                               .then(
                                 (result) => ({ result }),
-                                (error: unknown) => ({
-                                  error: String(error),
-                                }),
+                                (error: unknown) => ({ error: String(error) }),
                               ),
                           [
                             step.until,
@@ -571,10 +543,7 @@ export default function browserExtension(host: ExtensionHost) {
       if (!state.launched) {
         const launched: Promise<Browser> = browserBinary()
           .then(async (executablePath) => {
-            const shortSingletonSocketEnvironment = {
-              ...process.env,
-              TMPDIR: undefined,
-            }
+            const shortSingletonSocketEnvironment = { ...process.env, TMPDIR: undefined }
             const browser = await chromium.launch({
               executablePath,
               headless: true,
@@ -666,9 +635,7 @@ export default function browserExtension(host: ExtensionHost) {
           ...(result
             ? {
                 ...(result.image
-                  ? {
-                      image: `data:${result.image.mimeType};base64,${result.image.data}`,
-                    }
+                  ? { image: `data:${result.image.mimeType};base64,${result.image.data}` }
                   : {}),
                 file: result.file,
               }
@@ -688,12 +655,21 @@ export default function browserExtension(host: ExtensionHost) {
       }
     } catch (error) {
       const notSent = page && !context.abortSignal?.aborted ? await sendUnsavedUiState(page) : []
+      const dropped =
+        !context.abortSignal?.aborted &&
+        isolated?.browser()?.isConnected() === false &&
+        String(error).includes('Target page, context or browser has been closed')
       return {
         isError: true,
         output: [
           {
             type: 'text' as const,
-            text: [String(error), ...outcomes, ...notSent].join('\n'),
+            text: [
+              String(error),
+              ...(dropped ? [droppedBrowserHint] : []),
+              ...outcomes,
+              ...notSent,
+            ].join('\n'),
           },
         ],
       }

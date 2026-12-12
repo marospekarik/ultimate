@@ -4,7 +4,6 @@ import {
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
-  Settings2,
 } from '@lucide/solid'
 import type { JSX } from '@solidjs/web'
 import { cn } from 'cn'
@@ -23,7 +22,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.solid.tsx'
-import { Checkbox } from '@/components/ui/checkbox.solid.tsx'
 import { Popover, PopoverContent } from '@/components/ui/popover.solid.tsx'
 import { StatusPopoverTrigger } from '@/components/ui/status-trigger.solid.tsx'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@/components/ui/tabs.solid.tsx'
@@ -48,94 +46,44 @@ import { Composer } from './composer.solid.tsx'
 import { reportedFailure } from './error-stack.solid.tsx'
 import { IconButton, inlineFailure } from './header.solid.tsx'
 import { setStatusTarget } from './status-target.ts'
-import { registerSwipeTarget, swipeProgress } from './swipe.ts'
 import { Transcript } from './transcript.solid.tsx'
 
 export const sidebarWidthBeyondPhone = 'md:w-(--sidebar-width,18rem)'
 
-const statusSlots = ['statusline.left', 'statusline.right'] as const
-
 export function StatusLine() {
   const viewport = useViewport()
-  const [hidden] = useUiState<string[]>('statusline.hidden', [])
   return (
     <footer
-      class="status-line flex h-7 shrink-0 items-center gap-4 overflow-hidden border-t border-border/70 bg-sidebar px-3 font-mono text-[11.5px] text-muted-foreground max-md:px-8 md:pointer-coarse:box-content md:pointer-coarse:px-7 md:pointer-coarse:pb-3"
+      class="status-line flex h-7 shrink-0 items-center gap-4 overflow-hidden border-t border-border/70 bg-sidebar px-3 font-mono text-[0.7188rem] text-muted-foreground max-md:px-8 md:pointer-coarse:box-content md:pointer-coarse:px-7 md:pointer-coarse:pb-3"
       data-ui="status-line"
     >
       <Show
-        when={viewport() !== 'desktop'}
+        when={viewport() === 'phone'}
         fallback={
           <>
             <div class="flex min-w-0 flex-1 items-center gap-3 overflow-hidden whitespace-nowrap">
-              <Slot fallback={inlineFailure} hidden={hidden()} name="statusline.left" />
+              <Slot fallback={inlineFailure} name="statusline.left" />
             </div>
             <div class="flex shrink-0 items-center gap-3 whitespace-nowrap">
-              <Slot fallback={inlineFailure} hidden={hidden()} name="statusline.right" />
-              <StatusChoice />
+              <Slot fallback={inlineFailure} name="statusline.right" />
             </div>
           </>
         }
       >
-        <div class="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto whitespace-nowrap [scrollbar-width:none] md:flex-none">
+        <div class="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
           <ComposerStatusTarget />
-          <Slot fallback={inlineFailure} hidden={hidden()} name="statusline.left" phone />
-          <Slot fallback={inlineFailure} hidden={hidden()} name="statusline.right" phone />
+          <Slot fallback={inlineFailure} name="statusline.left" phone />
+          <Slot fallback={inlineFailure} name="statusline.right" phone />
         </div>
-        <div class="flex h-4 min-w-0 flex-1 flex-wrap content-start justify-evenly gap-x-3 overflow-hidden whitespace-nowrap max-md:hidden">
-          <Slot fallback={inlineFailure} hidden={hidden()} name="statusline.right" wide />
-        </div>
-        <StatusMore hidden={hidden()} />
+        <StatusMore />
       </Show>
     </footer>
   )
 }
 
-function StatusChoice() {
-  const extensions = useExtensions()
-  const [hidden, setHidden] = useUiState<string[]>('statusline.hidden', [])
-  const names = createMemo(() =>
-    [
-      ...new Set(
-        statusSlots.flatMap((slot) => slotItems(extensions(), slot).map((item) => item.extension)),
-      ),
-    ].toSorted(),
-  )
-  const show = (name: string, on: boolean) =>
-    setHidden((current) =>
-      on ? current.filter((each) => each !== name) : [...new Set([...current, name])],
-    )
-  return (
-    <Popover>
-      <StatusPopoverTrigger aria-label="Choose status items" class="shrink-0">
-        <Settings2 aria-hidden="true" class="size-3.5" />
-      </StatusPopoverTrigger>
-      <PopoverContent
-        align="end"
-        class="flex w-56 max-w-[calc(100vw-2rem)] flex-col gap-0.5 p-1.5 font-mono text-[12px] text-muted-foreground"
-        side="top"
-      >
-        <span class="px-2 pt-1 pb-1.5 section-label">status bar</span>
-        <For each={names()}>
-          {(name) => (
-            <label class="flex h-7 items-center gap-2.5 rounded-md px-2 hover:bg-accent hover:text-foreground">
-              <Checkbox
-                aria-label={`Show ${name}`}
-                bind={[() => !hidden().includes(name), (on) => show(name, on)]}
-              />
-              {name}
-            </label>
-          )}
-        </For>
-        <span class="px-2 pt-1.5 pb-1 text-[11px] font-sans">An item that fails still shows.</span>
-      </PopoverContent>
-    </Popover>
-  )
-}
-
 function ComposerStatusTarget() {
   const target = (
-    <div class="flex min-w-0 shrink items-center gap-3 empty:hidden" />
+    <div class="flex min-w-0 shrink items-center gap-3 overflow-hidden empty:hidden" />
   ) as HTMLDivElement
   createRenderEffect(
     () => target,
@@ -147,9 +95,7 @@ function ComposerStatusTarget() {
   return target
 }
 
-function StatusMore(props: { hidden: readonly string[] }) {
-  const viewport = useViewport()
-  const notInline = () => (viewport() === 'phone' ? undefined : false)
+function StatusMore() {
   return (
     <Popover>
       <StatusPopoverTrigger aria-label="More status" class="shrink-0">
@@ -157,18 +103,11 @@ function StatusMore(props: { hidden: readonly string[] }) {
       </StatusPopoverTrigger>
       <PopoverContent
         align="end"
-        class="flex w-auto max-w-[calc(100vw-2rem)] flex-col items-start gap-2.5 px-3 py-2.5 font-mono text-[11.5px] whitespace-nowrap text-muted-foreground"
+        class="flex w-auto max-w-[calc(100vw-2rem)] flex-col items-start gap-2.5 px-3 py-2.5 font-mono text-[0.7188rem] whitespace-nowrap text-muted-foreground"
         side="top"
       >
-        <Slot fallback={inlineFailure} hidden={props.hidden} name="statusline.left" phone={false} />
-        <Slot
-          fallback={inlineFailure}
-          hidden={props.hidden}
-          name="statusline.right"
-          phone={false}
-          wide={notInline()}
-        />
-        <StatusChoice />
+        <Slot fallback={inlineFailure} name="statusline.left" phone={false} />
+        <Slot fallback={inlineFailure} name="statusline.right" phone={false} />
       </PopoverContent>
     </Popover>
   )
@@ -194,68 +133,66 @@ function mountRegionBeforePaint(region: 'sidebar' | 'panels') {
 function Overlay(props: {
   side: 'left' | 'right'
   open: boolean
-  onOpen: () => void
   onClose: () => void
   class?: string
   children: JSX.Element
 }) {
   const everOpened = createMemo<boolean>((previous) => props.open || (previous ?? false))
-  let panel!: HTMLElement
-  registerSwipeTarget({
-    side: () => props.side,
-    open: () => props.open,
-    width: () => panel.offsetWidth,
-    onOpen: () => props.onOpen(),
-    onClose: () => props.onClose(),
-  })
-  const held = () => swipeProgress(props.side)
-  const offset = () => {
-    const progress = held()
-    if (progress === undefined) return undefined
-    const hidden = (1 - progress) * panel.offsetWidth
-    return `translateX(${props.side === 'left' ? -hidden : hidden}px)`
+  const [drag, setDrag] = createSignal<number>()
+  let touch: { x: number; y: number; swipe?: boolean } | undefined
+  const sign = () => (props.side === 'left' ? -1 : 1)
+  const start = (event: TouchEvent) => {
+    const { clientX: x, clientY: y } = event.touches[0]
+    touch = { x, y }
+  }
+  const move = (event: TouchEvent) => {
+    const from = touch
+    if (!from) return
+    const dx = event.touches[0].clientX - from.x
+    const dy = event.touches[0].clientY - from.y
+    const firstClearMovement = from.swipe === undefined && Math.hypot(dx, dy) > 8
+    if (firstClearMovement) from.swipe = Math.abs(dx) > Math.abs(dy)
+    if (from.swipe) setDrag(Math.max(0, dx * sign()) * sign())
+  }
+  const end = () => {
+    const dragged = drag()
+    if (dragged !== undefined && Math.abs(dragged) > 64) props.onClose()
+    touch = undefined
+    setDrag(undefined)
   }
   return (
-    <div
-      class={cn('fixed inset-0 z-40', !props.open && held() === undefined && 'pointer-events-none')}
-      inert={!props.open && held() === undefined}
-    >
+    <div class={cn('fixed inset-0 z-40', !props.open && 'pointer-events-none')} inert={!props.open}>
       <div
         aria-hidden="true"
         class={cn(
-          'absolute inset-0 bg-black/50 transition-opacity duration-300 motion-reduce:transition-none',
+          'absolute inset-0 bg-black/50 transition-opacity duration-300',
           props.open ? 'opacity-100' : 'opacity-0',
-          held() !== undefined && 'transition-none',
         )}
         onClick={() => props.onClose()}
-        style={held() === undefined ? undefined : { opacity: held() }}
       />
       <aside
         class={cn(
-          'absolute inset-y-0 flex w-[85%] max-w-[26rem] flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-2xl shadow-black/40 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+          'absolute inset-y-0 flex w-[85%] max-w-[26rem] flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-2xl shadow-black/40 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
           props.side === 'left' ? 'left-0 border-r' : 'right-0 border-l',
           !props.open && (props.side === 'left' ? '-translate-x-full' : 'translate-x-full'),
-          held() !== undefined && 'transition-none',
+          drag() !== undefined && 'transition-none',
           props.class,
         )}
-        ref={panel}
-        style={held() === undefined ? undefined : { transform: offset() }}
+        onTouchCancel={end}
+        onTouchEnd={end}
+        onTouchMove={move}
+        onTouchStart={start}
+        style={drag() ? { transform: `translateX(${drag()}px)` } : undefined}
       >
-        <Show when={props.open || everOpened() || held() !== undefined}>{props.children}</Show>
+        <Show when={props.open || everOpened()}>{props.children}</Show>
       </aside>
     </div>
   )
 }
 
 const MIN_CONVERSATION_WIDTH = 360
-const TABLET_REGION_SHARE = 0.32
 const regionWidths = {
-  sidebar: {
-    key: shellKeys.sidebarWidth,
-    initial: 288,
-    min: 224,
-    edge: 'right',
-  },
+  sidebar: { key: shellKeys.sidebarWidth, initial: 288, min: 224, edge: 'right' },
   panels: { key: shellKeys.panelWidth, initial: 352, min: 280, edge: 'left' },
 } as const
 
@@ -271,10 +208,7 @@ function createRegionWidth(region: 'sidebar' | 'panels') {
     saved,
     initial,
     min,
-    max: (windowWidth) =>
-      viewport() === 'tablet'
-        ? windowWidth * TABLET_REGION_SHARE
-        : windowWidth - MIN_CONVERSATION_WIDTH - (otherDocked() ? otherWidth() : 0),
+    max: (windowWidth) => windowWidth - MIN_CONVERSATION_WIDTH - (otherDocked() ? otherWidth() : 0),
     edge: () => edge,
     save,
   })
@@ -313,7 +247,6 @@ export function Sidebar() {
         <Overlay
           class={cn('overflow-y-auto', look)}
           onClose={actions.toggleSidebar}
-          onOpen={actions.toggleSidebar}
           open={open()}
           side="left"
         >
@@ -326,7 +259,7 @@ export function Sidebar() {
 
 const tab = 'flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 whitespace-nowrap'
 const tabButton =
-  'font-mono text-[11.5px] font-normal text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset'
+  'font-mono text-[0.7188rem] font-normal text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset'
 const GAP = 2
 
 type Fit = { compact: boolean; overflow: ReadonlySet<string> }
@@ -341,13 +274,24 @@ function TabIcon(props: { panel: PanelItem }) {
   )
 }
 
+function TabBadge(props: { panel: PanelItem }) {
+  return (
+    <Show when={props.panel.badge}>
+      {(badge) => (
+        <Contribution
+          fallback={reportedFailure}
+          item={{ ...props.panel, component: badge() }}
+          props={{}}
+        />
+      )}
+    </Show>
+  )
+}
+
 function PanelTabs(props: { panels: PanelItem[]; active: PanelItem }) {
   let row!: HTMLDivElement
   let measurements!: HTMLDivElement
-  const [fit, setFit] = createSignal<Fit>({
-    compact: false,
-    overflow: new Set(),
-  })
+  const [fit, setFit] = createSignal<Fit>({ compact: false, overflow: new Set() })
   createEffect(
     () => ({ panels: props.panels, active: props.active }),
     ({ panels, active }) => {
@@ -393,7 +337,7 @@ function PanelTabs(props: { panels: PanelItem[]; active: PanelItem }) {
   )
   const hidden = () => props.panels.filter((panel) => fit().overflow.has(key(panel)))
   return (
-    <div class="flex h-10 shrink-0 items-center border-b border-border/70 px-2 font-mono text-[11.5px]">
+    <div class="flex h-10 shrink-0 items-center border-b border-border/70 px-2 font-mono text-[0.7188rem]">
       <div class="relative flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden" ref={row}>
         <div
           aria-hidden="true"
@@ -407,11 +351,13 @@ function PanelTabs(props: { panels: PanelItem[]; active: PanelItem }) {
                 <span class={tab} data-measure={`label:${key(panel())}`}>
                   <TabIcon panel={panel()} />
                   {panel().title}
+                  <TabBadge panel={panel()} />
                 </span>
                 <span class={tab} data-measure={`icon:${key(panel())}`}>
                   <Show when={panel().icon} fallback={panel().title}>
                     <TabIcon panel={panel()} />
                   </Show>
+                  <TabBadge panel={panel()} />
                 </span>
               </span>
             )}
@@ -437,6 +383,7 @@ function PanelTabs(props: { panels: PanelItem[]; active: PanelItem }) {
                       >
                         <TabIcon panel={panel()} />
                         <span class={iconOnly() ? 'sr-only' : undefined}>{panel().title}</span>
+                        <TabBadge panel={panel()} />
                       </TabsTab>
                     )}
                   />
@@ -464,7 +411,7 @@ function PanelTabs(props: { panels: PanelItem[]; active: PanelItem }) {
             <DropdownMenuContent align="end" class="min-w-44">
               <For each={hidden()} keyed={key}>
                 {(panel) => (
-                  <DropdownMenuItem class="gap-2 py-1 font-mono text-[12px]" value={panel().id}>
+                  <DropdownMenuItem class="gap-2 py-1 font-mono text-[0.75rem]" value={panel().id}>
                     <TabIcon panel={panel()} />
                     {panel().title}
                   </DropdownMenuItem>
@@ -519,7 +466,6 @@ export function Panels() {
           <Overlay
             class="border-border/70 bg-sidebar"
             onClose={actions.closePanel}
-            onOpen={() => actions.openPanel()}
             open={open()}
             side="right"
           >
@@ -655,7 +601,7 @@ export function Dock(props: { title?: string; side?: 'left' | 'right'; children?
         style={{ width: `${resize.width()}px` }}
       >
         <ResizeHandle label={`Resize ${title()}`} resize={resize} />
-        <div class="flex h-9 shrink-0 items-center justify-between border-b border-border/70 pr-1 pl-3 font-mono text-[11.5px] text-muted-foreground">
+        <div class="flex h-9 shrink-0 items-center justify-between border-b border-border/70 pr-1 pl-3 font-mono text-[0.7188rem] text-muted-foreground">
           {title()}
           <IconButton label={`Hide ${title()}`} onClick={() => setOpen(false)}>
             <Show

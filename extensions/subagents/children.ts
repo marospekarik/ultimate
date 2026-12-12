@@ -23,7 +23,6 @@ export async function started(
   conversation: ConversationRecord,
   agent: string,
   kind: 'child' | 'standing' | 'branch',
-  definition?: string,
 ) {
   const { model, thinkingLevel } = await tx.doc(AgentDoc, conversation.id)
   const parent = conversation.owner?.conversationId ?? conversation.parent?.conversationId
@@ -31,7 +30,6 @@ export async function started(
     id: conversation.id,
     agent,
     kind,
-    ...(definition ? { definition } : {}),
     ...(model ? { model: `${model.provider}/${model.modelId}` } : {}),
     ...(thinkingLevel ? { thinking: thinkingLevel } : {}),
     ...(parent === undefined ? {} : { parent }),
@@ -78,7 +76,13 @@ export async function createChild(
   },
 ) {
   const { parentAgent: parent, definition, modelRuntime } = options
-  const change = definitionAgent(definition, parent, modelRuntime, options)
+  const change = definitionAgent(definition, parent, modelRuntime, {
+    ...options,
+    excludeTools: [
+      ...(options.excludeTools ?? []),
+      ...(options.owner.kind === 'task' ? ['compact'] : []),
+    ],
+  })
   const child = options.fork
     ? await tx.forkConversation(options.fork.conversationId, options.fork.at, {
         ownership: options.owner,

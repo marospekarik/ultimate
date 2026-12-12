@@ -16,11 +16,7 @@ import { provisionsOf, slotItems } from './registry.ts'
 import { ExtensionName, useExtensions } from './hooks.ts'
 import type { Contribution as SlotContribution, Point, SlotName } from './types.ts'
 
-export type Rendered = {
-  extension: string
-  version: number
-  component: unknown
-}
+export type Rendered = { extension: string; version: number; component: unknown }
 
 type Props = Record<string, unknown>
 type Fallback = (extension: string, error: unknown, inner: () => JSX.Element) => JSX.Element
@@ -91,16 +87,12 @@ export function Slot(props: {
   name: SlotName
   fallback: (extension: string, error: unknown, stack?: string) => JSX.Element
   phone?: boolean
-  wide?: boolean
-  hidden?: readonly string[]
 }) {
   const extensions = useExtensions()
   const items = createMemo(
     () =>
       slotItems(extensions(), props.name).filter(
-        (item) =>
-          (props.phone === undefined || item.phone === props.phone) &&
-          (props.wide === undefined || item.wide === props.wide),
+        (item) => props.phone === undefined || item.phone === props.phone,
       ),
     {
       equals: (a, b) =>
@@ -110,23 +102,7 @@ export function Slot(props: {
   )
   return (
     <For each={items()} keyed={(item) => `${item.key}:${item.version}`}>
-      {(item) => {
-        const shown = () => <Contribution fallback={props.fallback} item={item()} props={{}} />
-        return props.hidden ? (
-          <span
-            class={
-              props.hidden.includes(item().extension)
-                ? 'hidden has-[[data-extension-error]]:contents'
-                : 'contents'
-            }
-            data-slot-item={item().extension}
-          >
-            {shown()}
-          </span>
-        ) : (
-          shown()
-        )
-      }}
+      {(item) => <Contribution fallback={props.fallback} item={item()} props={{}} />}
     </For>
   )
 }

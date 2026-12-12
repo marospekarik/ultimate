@@ -31,7 +31,6 @@ type CloneMock = {
 async function updateFixture(options: {
   initial?: Partial<CloneMock>
   snapshot?: () => Promise<null>
-  coreChanged?: boolean
 }) {
   const root = await temp('ultimate-update-stale-tick-')
   homes.push(root)
@@ -64,10 +63,13 @@ async function updateFixture(options: {
     if (argv[0] === 'rev-list') return { stdout: `${clone.ahead}\t${clone.behind}\n`, stderr: '' }
     if (argv[0] === 'status') return { stdout: clone.dirty ? ' M README.md\n' : '', stderr: '' }
     if (argv[0] === 'fetch') return { stdout: '', stderr: '' }
+    if (argv[0] === 'tag') return { stdout: '', stderr: '' }
+    if (argv[0] === 'show') return { stdout: '', stderr: '' }
     if (argv[0] === 'log')
       return { stdout: 'bbbbbbb\tsecond change\nccccccc\tfirst change\n', stderr: '' }
     if (argv[0] === 'diff' && argv[1] === '--name-only') {
-      if (argv.includes('pnpm-lock.yaml')) return { stdout: '', stderr: '' }
+      if (argv.includes('pnpm-lock.yaml') || argv.includes('migrations/'))
+        return { stdout: '', stderr: '' }
       return { stdout: 'extensions/update/server.ts\n', stderr: '' }
     }
     if (argv[0] === 'merge' && argv[1] === '--ff-only') {
@@ -83,8 +85,6 @@ async function updateFixture(options: {
   const opens: Promise<void>[] = []
   const closers: (() => Promise<void>)[] = []
   const notices: string[] = []
-  const restarts: number[] = []
-  const reactors: Record<string, (tx: unknown, event: unknown) => Promise<void>> = {}
   const host = {
     home: root,
     ultimateRoot: root,
@@ -102,21 +102,13 @@ async function updateFixture(options: {
       if (!resources.has(name)) resources.set(name, create())
       return resources.get(name)
     },
-    coreChanged: () => options.coreChanged ?? false,
-    restart: async () => {
-      restarts.push(1)
-      return ''
-    },
+    coreChanged: () => false,
     system: () => ({ process: { startedAt: new Date(Date.now() + 60_000).toISOString() } }),
     onLoadError: () => {},
     onBeforeLoad: () => {},
     onOpen: (open: (opened: { defer: (close: () => Promise<void>) => void }) => Promise<void>) =>
       opens.push(open({ defer: (close) => closers.push(close) })),
-    react: (
-      name: string,
-      _events: unknown,
-      handler: (tx: unknown, event: unknown) => Promise<void>,
-    ) => void (reactors[name] = handler),
+    react: () => {},
     onClose: (close: () => Promise<void>) => closers.push(close),
     notice: (message: string) => notices.push(message),
     extensions: () => [],
@@ -132,8 +124,6 @@ async function updateFixture(options: {
     host,
     actionContext: { host } as ActionContext,
     notices,
-    restarts,
-    reactors,
     closeAll: async () => {
       await Promise.all(opens.splice(0))
       for (const close of closers.splice(0)) await close()
@@ -177,14 +167,4 @@ it('does not let an earlier tick overwrite the post-update latest state', async 
     updated: { ok: true, from: 'aaaaaaa', to: 'bbbbbbb', commits: 2 },
   })
   expect(notices).toEqual([])
-})
-
-it('restarts the host after an update that needs a restart, not after one that does not', async () => {
-  const { host, restarts, reactors, closeAll } = await updateFixture({ coreChanged: true })
-  update(host)
-  await reactors['restart-updated'](null, { data: { needsRestart: false } })
-  await closeAll()
-  expect(restarts).toHaveLength(0)
-  await reactors['restart-updated'](null, { data: { needsRestart: true } })
-  await vi.waitFor(() => expect(restarts).toHaveLength(1))
 })

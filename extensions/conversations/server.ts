@@ -18,8 +18,9 @@ import { UiState } from '../../shared/ui-state.ts'
 import {
   accountResponse,
   askSummaryModel,
-  requestSummary,
+  featureIn,
   setAutomaticSummaries,
+  setFeature,
   Summaries,
   summaryBehavior,
   summaryHistory,
@@ -28,15 +29,14 @@ import { summaryModel, summaryModelSetting, summaryModelStatus } from './summary
 import { parseSummaryModel } from './summary-model-ref.shared.ts'
 import { implementAction } from '../../lib/actions.ts'
 import type { ActionInput } from '../../lib/actions.ts'
-import { chapterHolding } from '../../lib/chapters.ts'
 import { updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import { overviewBehavior } from './overview.ts'
 import { activityBehavior } from './activity.ts'
 import { activityStats } from './activity-stats.ts'
 import { compactionEvents } from './compactions.ts'
 import { contextBehavior } from './context.ts'
-import { concludedIn, concludedOnceIn } from './projection.ts'
-import { SubmitAfter, submitAfter } from './submit.ts'
+import { concludedIn, concludedOnceIn, ownerIn } from './projection.ts'
+import { answers, SubmitAfter, submitAfter } from './submit.ts'
 import {
   ContextUsageDoc,
   ConversationsApi,
@@ -44,7 +44,7 @@ import {
   Overview,
   Previews,
   Release,
-  Trees,
+  Thread,
 } from './api.ts'
 import {
   ActivityAction,
@@ -68,7 +68,7 @@ const Fixed = defineDoc<{ fixed?: true }>({
   initial: () => ({}),
 })
 
-export const docs = [Summaries, Overview, Fixed, ContextUsageDoc, Marks]
+export const docs = [Summaries, Overview, Fixed, ContextUsageDoc, Marks, Thread]
 
 const IdentityAtContextHead = defineDoc<{ head?: number }>({
   kind: 'conversations.identity',
@@ -99,25 +99,13 @@ async function identityNoteOncePerContextHead(tx: Tx, id: ConversationId) {
 const record = (host: Pick<ExtensionHost, 'harness'>, id: ConversationId, caller: Context) =>
   host.harness().commit((tx) => tx.conversation(id), caller)
 
-async function unknownConversation(
-  host: Pick<ExtensionHost, 'home' | 'chapter'>,
-  id: ConversationId,
-  verb: string,
-): Promise<Error> {
-  const chapter = await chapterHolding(host.home, host.chapter.name, id)
-  if (!chapter) return new Error(`Unknown conversation ${id}`)
-  return new Error(
-    `Unknown conversation ${id}: chapter ${chapter} holds it, and a closed chapter's conversations cannot be ${verb} here. Its history is still readable, as in entries(${id}, { chapter: '${chapter}' }).`,
-  )
-}
-
 async function topLevelId(host: ExtensionHost, args: ActionInput<{ id: number }>) {
   const value = args && typeof args === 'object' && !Array.isArray(args) ? args.id : undefined
   if (typeof value !== 'number' || !Number.isInteger(value))
     throw new Error('Expected a conversation id')
   const id = parseConversationId(value)
   const found = await record(host, id, context)
-  if (!found) throw await unknownConversation(host, id, 'reached')
+  if (!found) throw new Error(`Unknown conversation ${id}`)
   if (found.owner) throw ownedError(id, found.owner.conversationId)
   return id
 }
@@ -127,14 +115,9 @@ const ownedError = (id: ConversationId, owner: ConversationId) =>
     `#${id} is a subagent of #${owner}, not a top-level conversation; it concludes with its owner`,
   )
 
-async function refuseFixed(
-  host: Pick<ExtensionHost, 'want'>,
-  tx: Tx,
-  id: ConversationId,
-  verb: string,
-) {
-  if (await host.want(Trees)?.isRoot(tx, id))
-    throw new Error(`#${id} is a root; roots cannot be ${verb}`)
+async function refuseFixed(tx: Tx, id: ConversationId, verb: string) {
+  if (id === ROOT_CONVERSATION_ID)
+    throw new Error(`#${id} holds the project's shared state and cannot be ${verb}`)
   if ((await tx.doc(Fixed, id)).fixed)
     throw new Error(`#${id} is a standing agent; standing agents cannot be ${verb}`)
 }
@@ -270,15 +253,16 @@ async function ownedTree(tx: Tx, ids: ConversationId[]) {
   return tree
 }
 export async function concludeIn(
-  host: Pick<ExtensionHost, 'want' | 'emit' | 'home' | 'chapter'>,
+  host: Pick<ExtensionHost, 'want' | 'emit'>,
   tx: Tx,
   ids: ConversationId[],
   by: ConversationId | 'landing' | 'user',
 ) {
   for (const id of ids) {
     const found = await tx.conversation(id)
-    if (!found) throw await unknownConversation(host, id, 'concluded')
-    await refuseFixed(host, tx, id, 'concluded')
+    if (!found) throw new Error(`Unknown conversation ${id}`)
+    if (found.owner) throw ownedError(id, found.owner.conversationId)
+    await refuseFixed(tx, id, 'concluded')
   }
   const ui = await tx.doc(UiState, ROOT_CONVERSATION_ID)
   const previous = ui['ext.conversations.concluded']
@@ -319,7 +303,9 @@ async function resumeWithAncestorsIn(tx: Tx, ids: ConversationId[]) {
   for (const id of ids) {
     let current: ConversationId | undefined = id
     while (current !== undefined && !ancestors.has(current)) {
-      ancestors.add(current)
+      const closedThreadStaysClosed =
+        current !== id && (await tx.doc(Thread, current)).source !== undefined
+      if (!closedThreadStaysClosed) ancestors.add(current)
       const found = await tx.conversation(current)
       if (!found) throw new Error(`Unknown conversation ${current}`)
       current = found.owner?.conversationId ?? found.parent?.conversationId
@@ -356,18 +342,19 @@ export async function subject(
 }
 
 export default (host: ExtensionHost) => {
-  host.want(Trees)
   host.want(Release)
   host.want(Previews)
   host.implement(ConversationsApi, {
     subject: (id, caller) => subject(host, id, caller),
     concludeIn: (tx, ids, by) => concludeIn(host, tx, ids, by),
     concludedIn,
+    ownerIn,
     concludedOnceIn,
     summaryModel: () => summaryModel(host),
     summaryModelStatus: () => summaryModelStatus(host),
-    requestSummary: (tx, id, request, model) => requestSummary(tx, host, id, request, model),
     setAutomaticSummaries,
+    featureIn,
+    setFeature,
     setStanding,
     submitAfter,
     askSummaryModel,
@@ -389,12 +376,14 @@ export default (host: ExtensionHost) => {
   contextBehavior(host)
   const immutableOwnershipIsTopLevel = new Map<ConversationId, boolean>()
   const summaries = summaryBehavior(host)
+  const { Announce, announce } = answers(host)
   return defineExtension({
     name: 'conversations',
     ...summaries,
-    tasks: [...summaries.tasks, SubmitAfter],
+    tasks: [...summaries.tasks, SubmitAfter, Announce],
     hooks: [
       ...summaries.hooks,
+      announce,
       // Pi upstream: @earendil-works/pi-durable@1.9.0 — patched transactional beforeInput hook. Drop when Pi ships input-placement hooks.
       hook(GenerationTask, {
         beforeInput: async (_input, api) => {

@@ -56,7 +56,7 @@ self.addEventListener('notificationclick', (event) => {
 async function answerAndCloseOrReplaceNotification(notification, data, args) {
   let error
   try {
-    const response = await fetch('/api/extensions/questions/actions/answer', {
+    const response = await fetch('/api/extensions/messages/actions/answer', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ args: { messageId: data.message, ...args } }),
@@ -94,35 +94,4 @@ async function focusExistingOrOpenWindow(path) {
   }
   await shown.focus()
   shown.postMessage({ type: 'ultimate:open', url })
-}
-
-self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url)
-  if (
-    event.request.method === 'POST' &&
-    url.origin === self.location.origin &&
-    url.pathname === '/share'
-  )
-    event.respondWith(cacheShareUntilPageConsumes(event.request))
-})
-
-async function cacheShareUntilPageConsumes(request) {
-  const form = await request.formData()
-  const id = crypto.randomUUID()
-  const cache = await caches.open('ultimate-share')
-  const files = form.getAll('files').filter((file) => file instanceof File && file.size > 0)
-  await Promise.all(
-    files.map((file, index) => cache.put(`/share/${id}/${index}`, new Response(file))),
-  )
-  const field = (name) => (typeof form.get(name) === 'string' ? form.get(name) : '')
-  await cache.put(
-    `/share/${id}`,
-    Response.json({
-      title: field('title'),
-      text: field('text'),
-      url: field('url'),
-      files: files.map((file) => ({ name: file.name, type: file.type })),
-    }),
-  )
-  return Response.redirect(`/?share=${id}`, 303)
 }

@@ -13,7 +13,22 @@ const parsedArgs = (args: string) => {
 export const summaryCalls = (
   calls: readonly { name: string; args: string; status: string }[],
 ): Call[] =>
-  calls.map((call) => ({ name: call.name, args: parsedArgs(call.args), status: call.status }))
+  calls.map((call) => ({
+    name: call.name,
+    args: call.name === 'action' ? actionNames(parsedArgs(call.args)) : parsedArgs(call.args),
+    status: call.status,
+  }))
+
+const actionNames = (args: unknown) => {
+  const { extension, action } = (args && typeof args === 'object' ? args : {}) as Record<
+    string,
+    unknown
+  >
+  return {
+    ...(typeof extension === 'string' ? { extension } : {}),
+    ...(typeof action === 'string' ? { action } : {}),
+  }
+}
 
 const str = (value: unknown) =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : JSON.stringify(value)
@@ -33,7 +48,6 @@ const READS: Record<string, (args: unknown[]) => string> = {
   'ultimate.search': ([text]) => `Searched history for “${str(text).slice(0, 40)}”`,
   'ultimate.taskGraph': () => 'Looked up the task graph',
   'ultimate.models': () => 'Listed the models',
-  'ultimate.automations': () => 'Listed the automations',
   'ultimate.agents': () => 'Listed the agent definitions',
   'ultimate.doc': ([kind, id]) =>
     `Read the ${str(kind)} doc${id === undefined ? '' : ` of #${str(id)}`}`,

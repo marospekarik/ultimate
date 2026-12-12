@@ -1,4 +1,5 @@
 import { arr, bool, int, obj, opt, str } from '@earendil-works/pi-schema'
+import { Thread } from '../conversations/api.ts'
 import { strEnum } from '../../lib/schema.ts'
 import { defineDoc, InboxDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId, Tx } from '@earendil-works/pi-durable'
@@ -7,9 +8,6 @@ import { openQuestion } from '../../lib/message-state.shared.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { Messages } from './api.ts'
 import { Standing } from '../subagents/api.ts'
-import type { Context } from '@earendil-works/chord/context'
-import type { ExtensionHost } from '../../server/extensions.ts'
-import { isFront, Started } from './addresses.ts'
 import type { Message } from './api.ts'
 import type { Question } from './refs.ts'
 
@@ -127,30 +125,14 @@ export const OpenQuestionsNoted = defineDoc<{ ids: number[]; at: number; head?: 
   initial: () => ({ ids: [], at: 0 }),
 })
 
-export async function openQuestionsNote(
-  host: ExtensionHost,
-  tx: Tx,
-  conversationId: ConversationId,
-  now: number,
-  ctx: Context,
-) {
-  const all = (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages.filter(openQuestion)
-  if (!all.length) return undefined
-  const index = await tx.doc(Standing, ROOT_CONVERSATION_ID)
-  const canSettleEveryOpenQuestion = index.ultimate === conversationId
-  const settlesStartedBranchesQuestions =
-    !canSettleEveryOpenQuestion && (await isFront(host, index, conversationId, ctx))
-  const open = []
-  for (const m of all)
-    if (
-      canSettleEveryOpenQuestion ||
-      m.from === conversationId ||
-      (settlesStartedBranchesQuestions &&
-        typeof m.from === 'number' &&
-        (await tx.doc(Started, m.from)).by === conversationId)
-    )
-      open.push(m)
-  const keepsOneCard = !Object.values(index).includes(conversationId)
+export async function openQuestionsNote(tx: Tx, conversationId: ConversationId, now: number) {
+  const standing = await tx.doc(Standing, ROOT_CONVERSATION_ID)
+  const canSettleEveryOpenQuestion =
+    standing.ultimate === ((await tx.doc(Thread, conversationId)).root ?? conversationId)
+  const keepsOneCard = !Object.values(standing).includes(conversationId)
+  const open = (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages.filter(
+    (m) => openQuestion(m) && (canSettleEveryOpenQuestion || m.from === conversationId),
+  )
   if (!open.length) return undefined
   const ids = open.map((m) => m.id)
   const noted = await tx.doc(OpenQuestionsNoted, conversationId)
@@ -170,7 +152,7 @@ export async function openQuestionsNote(
     )
     .join(
       '\n',
-    )}${canSettleEveryOpenQuestion || settlesStartedBranchesQuestions ? `\nWhen the user decides one in your chat, settle it with tools.action({extension: 'messages', action: 'settle', args: { messageId, text }}).` : ''}${keepsOneCard ? '\nA new ask replaces it: put in what still needs their decision.' : ''}\nThey wait in the user's Inbox; this list repeats when it changes, or once a day.`
+    )}${canSettleEveryOpenQuestion ? `\nWhen the user decides one in your chat, settle it with tools.action({extension: 'messages', action: 'settle', args: { messageId, text }}).` : ''}${keepsOneCard ? '\nA new ask replaces it: put in what still needs their decision.' : ''}\nThey wait in the user's Inbox; this list repeats when it changes, or once a day.`
   const perInputCacheReminder = {
     kind: 'board.open',
     data: { ids },

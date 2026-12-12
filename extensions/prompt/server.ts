@@ -44,7 +44,7 @@ const LastRunBuildAndInstructionHashes = defineDoc<{
 })
 export const docs = [LastRunBuildAndInstructionHashes]
 
-export function buildNote(
+function buildNote(
   build: ReturnType<ExtensionHost['build']>,
   seen: string,
   landed: Landing[] = [],
@@ -286,69 +286,74 @@ export default function prompt(host: ExtensionHost) {
     }
     return landedByRange.get(range)!
   }
+  const prepareNote = async (conversationId: ConversationId, ctx: Context) => {
+    const harness = host.harness()
+    const name = standingName(
+      await harness.snapshot(Standing, ROOT_CONVERSATION_ID, ctx),
+      conversationId,
+    )
+    if (name) await instructions(name)
+    const head = await cloneHead()
+    const from = (await harness.snapshot(LastRunBuildAndInstructionHashes, conversationId, ctx))
+      ?.head
+    if (head && from && head !== from) await landedBetween(from, head)
+  }
+  const buildAndInstructionNote = async (tx: Tx, conversationId: ConversationId) => {
+    const build = host.build()
+    const seen = await tx.doc(LastRunBuildAndInstructionHashes, conversationId)
+    const name = standingName(await tx.doc(Standing, ROOT_CONVERSATION_ID), conversationId)
+    const changes = name
+      ? await instructionChanges(host, tx, conversationId, seen, name, await instructions(name))
+      : { instructions: [], docs: [] }
+    const worksOnUltimateItself = name === 'ultimate'
+    if (!worksOnUltimateItself) changes.docs = []
+    const previous = seen.id
+    seen.id = build.id
+    const built = previous !== undefined && previous !== build.id
+    let landed: Landing[] = []
+    if (seen.head === undefined || built) {
+      const head = await cloneHead()
+      if (built && head && seen.head && head !== seen.head)
+        landed = await landedBetween(seen.head, head)
+      if (head) seen.head = head
+    }
+    const text = [built && buildNote(build, previous, landed), instructionNote(changes)]
+      .filter(Boolean)
+      .join('\n')
+    if (!text) return undefined
+    const data: BuildNote = {
+      ...(built && { from: previous, to: build.id }),
+      ...(landed.length > 0 && { landed }),
+      ...(changes.instructions.length > 0 && { instructions: changes.instructions }),
+      ...(changes.docs.length > 0 && { docs: changes.docs }),
+    }
+    return {
+      kind: 'prompt.build',
+      data: { ...data },
+      model: [{ role: 'user' as const, content: text, timestamp: Date.now() }],
+    }
+  }
   return defineExtension({
     name: 'prompt',
     hooks: [
       // Pi upstream: @earendil-works/pi-durable@1.9.0 — patched transactional beforeInput hook.
       hook(GenerationTask, {
-        prepareInput: async ({ conversationId }, ctx) => {
-          const harness = host.harness()
-          const name = standingName(
-            await harness.snapshot(Standing, ROOT_CONVERSATION_ID, ctx),
-            conversationId,
-          )
-          if (name) await instructions(name)
-          const head = await cloneHead()
-          const from = (
-            await harness.snapshot(LastRunBuildAndInstructionHashes, conversationId, ctx)
-          )?.head
-          if (head && from && head !== from) await landedBetween(from, head)
-        },
+        prepareInput: ({ conversationId }, ctx) => prepareNote(conversationId, ctx),
         beforeInput: async function cachePreservingInputNote(_input, { tx, conversationId }) {
-          const build = host.build()
-          const seen = await tx.doc(LastRunBuildAndInstructionHashes, conversationId)
-          const name = standingName(await tx.doc(Standing, ROOT_CONVERSATION_ID), conversationId)
-          const changes = name
-            ? await instructionChanges(
-                host,
-                tx,
-                conversationId,
-                seen,
-                name,
-                await instructions(name),
-              )
-            : { instructions: [], docs: [] }
-          const worksOnUltimateItself = name === 'ultimate'
-          if (!worksOnUltimateItself) changes.docs = []
-          const previous = seen.id
-          seen.id = build.id
-          const built = previous !== undefined && previous !== build.id
-          let landed: Landing[] = []
-          if (seen.head === undefined || built) {
-            const head = await cloneHead()
-            if (built && head && seen.head && head !== seen.head)
-              landed = await landedBetween(seen.head, head)
-            if (head) seen.head = head
-          }
-          const text = [built && buildNote(build, previous, landed), instructionNote(changes)]
-            .filter(Boolean)
-            .join('\n')
-          if (!text) return undefined
-          const data: BuildNote = {
-            ...(built && { from: previous, to: build.id }),
-            ...(landed.length > 0 && { landed }),
-            ...(changes.instructions.length > 0 && { instructions: changes.instructions }),
-            ...(changes.docs.length > 0 && { docs: changes.docs }),
-          }
-          return {
-            entries: [
-              {
-                kind: 'prompt.build',
-                data: { ...data },
-                model: [{ role: 'user' as const, content: text, timestamp: Date.now() }],
-              },
-            ],
-          }
+          const entry = await buildAndInstructionNote(tx, conversationId)
+          return entry && { entries: [entry] }
+        },
+        afterTools: async (_assistant, _results, { conversationId }, ctx) => {
+          const seen = await host
+            .harness()
+            .snapshot(LastRunBuildAndInstructionHashes, conversationId, ctx)
+          if (seen?.id === undefined || seen.id === host.build().id) return undefined
+          await prepareNote(conversationId, ctx)
+          await host.harness().commit(async (tx) => {
+            const entry = await buildAndInstructionNote(tx, conversationId)
+            if (entry) await tx.appendEntry(conversationId, entry)
+          }, ctx)
+          return undefined
         },
       }),
     ],
@@ -378,7 +383,9 @@ export default function prompt(host: ExtensionHost) {
         return [
           'You are an agent: a model in a loop that calls tools inside a durable harness. Know your own mechanics:',
           '- This is one long-running conversation, not a fresh session per task. Compaction keeps it going; earlier work is part of your history.',
-          '- Your context window is finite. When it fills up, older turns are summarized by compaction and you see a summary instead; the full history stays in storage.' +
+          (has('compact')
+            ? '- Compaction is normal. When a nudge says your context is filling, finish the current piece of work, compact yourself with `compact` and keep going: the summary and your memories carry you on, and the full history stays in storage.'
+            : '- Your context window is finite. When it fills up, older turns are summarized by compaction and you see a summary instead; the full history stays in storage.') +
             (has('codemode') ? ' Search it with `ultimate.search()` in codemode.' : ''),
           '- Messages can arrive while you work: a steering message joins your current run after the current tool round; a follow-up starts your next run. Take them into account immediately. Inputs still queued in `pi.inbox` are not delivered yet: do not act on them early, or they arrive again after you handled them.',
           '- Every step you take is a durable task. If the process restarts or crashes, your run resumes from its last checkpoint. A tool that reports "interrupted" may or may not have finished: check before retrying.',

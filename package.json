@@ -1,5 +1,6 @@
 {
   "name": "ultimate",
+  "version": "2026.12.0",
   "private": true,
   "bin": {
     "ultimate": "bin/ultimate.ts"
@@ -13,10 +14,10 @@
     "deps": "node scripts/deps.ts",
     "weigh": "node scripts/weigh.ts",
     "test": "MIMALLOC_ALLOW_THP=0 MIMALLOC_PURGE_DELAY=0 node scripts/test.ts fast",
-    "test:slow": "MIMALLOC_ALLOW_THP=0 MIMALLOC_PURGE_DELAY=0 node scripts/test.ts fast --reporter=default --reporter=./scripts/slow-reporter.ts",
     "test:e2e": "MIMALLOC_ALLOW_THP=0 MIMALLOC_PURGE_DELAY=0 node scripts/test.ts e2e",
     "test:affected": "MIMALLOC_ALLOW_THP=0 MIMALLOC_PURGE_DELAY=0 node scripts/test.ts affected",
     "setup:machine": "node scripts/setup-machine.ts",
+    "release": "node scripts/release.ts",
     "reset": "node scripts/reset.ts",
     "restore": "node scripts/restore.ts",
     "fmt": "vp fmt",
@@ -34,7 +35,6 @@
     "@fontsource-variable/inter": "5.3.0",
     "@jridgewell/trace-mapping": "0.3.31",
     "@lucide/solid": "1.76.0",
-    "@pierre/diffs": "1.5.2",
     "@solidjs/vite-plugin": "3.0.1",
     "@solidjs/web": "2.0.3",
     "@tailwindcss/vite": "4.3.3",

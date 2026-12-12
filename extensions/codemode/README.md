@@ -9,15 +9,15 @@ rejects the call), streams into `pi.live.nestedTools` and stays out of the trans
 `structuredOutputSchema` resolves to its `structuredOutput`, also on an error result that carries one (`tools.bash`
 resolves to `{ output, truncated, exitCode, fullOutputPath? }` and does not reject on a nonzero exit); others resolve
 to their text. The `codemode` prompt section declares only the tools a script has that the agent lacks at top level
-(the script-only `action` and `tell`) and says in one line that every other top-level tool is `tools.<name>(same args)`,
+(the script-only `action`) and says in one line that every other top-level tool is `tools.<name>(same args)`,
 naming the model-only ones (`callers: ['model']`, such as `restart`, `write` and `edit`) that scripts cannot call.
 
 - **Journaled replay.** The tool is `replay: 'safe'`: Pi journals every nested call's and global's result, and a script
   a restart interrupts reruns from its start, gets the recorded results in order and continues live, so a finished bash
   command or paid classify call never runs twice. A rerun that takes another path fails instead, and so does a nested
   `replay: 'unsafe'` call the restart interrupted, rather than running again.
-- **Script-only tools.** `action` and `tell` have `callers: ['tools']` and `replay: 'unsafe'`. `lib/agents.ts`
-  `definitionAgent` keeps them in a definition's tools when it has codemode, so subagents get them too.
+- **Script-only tools.** `action`, `sql` and `setDoc` have `callers: ['tools']` and `replay: 'unsafe'`. `lib/agents.ts`
+  `definitionAgent` keeps it in a definition's tools when it has codemode, so subagents get them too.
 - **Subagents in scripts.** A nested `subagent` start or message always runs in the background, so its answer arrives
   as a report; a nested `wait` or explicit `background: false` is refused with "wait at top level".
 - **Models.** Scripts get Pi's `models.*` (catalog, `classify`, `generateImages`), at most 4 at once. `models.ts` caps
@@ -30,9 +30,10 @@ naming the model-only ones (`callers: ['model']`, such as `restart`, `write` and
 Final details are Pi's `CodemodeToolDetails`: `{ calls: [{ id, name, args, status, durationMs?, error? }],
 fullOutputPath? }`, tool calls in call order (globals are not listed).
 
-## Introspection
+## Introspection and writes
 
-Only inside codemode. The prompt lists the helpers; their full signatures are here.
+Only inside codemode. The prompt lists the helpers; their full signatures are here. To change any of that state, see
+[Writes from scripts](#writes-from-scripts).
 
 ```ts
 declare const ultimate: {
@@ -54,12 +55,12 @@ declare const ultimate: {
   apis(): Promise<{ name: string; summary: string }[]>
   /** The contract of one extension: its api.ts (services, documents) and refs.ts (documents, actions with their arguments and results, events), each under a header line. Read it before calling the extension's actions. */
   api(name: string): Promise<string>
-  /** Recorded calls (service, action, reactor, tool, model), oldest first (default `limit` 100, at most 1000): filter by trace id, conversation, or `since`/`until` (ISO string or epoch milliseconds). With `since`, reads the oldest `limit` calls after `since` (up to `until`); otherwise the newest `limit` calls (before `until`). */
+  /** Recorded calls (service, action, reactor, tool, model), oldest first (default `limit` 100, at most 1000): filter by trace id, conversation, or ISO `since`/`until`. With `since`, reads the oldest `limit` calls after `since` (up to `until`); otherwise the newest `limit` calls (before `until`). */
   trace(query?: {
     trace?: string
     conversation?: number
-    since?: string | number
-    until?: string | number
+    since?: string
+    until?: string
     limit?: number
     project?: string
     machine?: string
@@ -85,12 +86,8 @@ declare const ultimate: {
   >
   /** The calls of one trace nested under their parents (`children`), in start order. */
   traceTree(traceId: string, options?: { project?: string; machine?: string }): Promise<unknown[]>
-  /** All stored conversations: id, owner, and for listed ones title, label, cwd, busy, inputAt and concluded. Live rows also give `underway`: own work, owned subagents or queued background results at any depth. chapter reads another chapter read-only (not with project); cross-chapter links are written <chapter>#123. */
-  conversations(options?: {
-    project?: string
-    machine?: string
-    chapter?: string
-  }): Promise<unknown[]>
+  /** All stored conversations: id, owner, and for listed ones title, label, cwd, busy, inputAt and concluded. Live rows also give `underway`: own work, owned subagents or queued background results at any depth. */
+  conversations(options?: { project?: string; machine?: string }): Promise<unknown[]>
   /** Newest-first fork-aware stored history, including before resets and compactions. before is an exclusive entry ID. Entries are compact: message text whole, tool results kept at start and end, args and data cut, no thinking; full returns stored entries. */
   entries(
     conversationId: number,
@@ -101,7 +98,6 @@ declare const ultimate: {
       full?: boolean
       project?: string
       machine?: string
-      chapter?: string
     },
   ): Promise<
     {
@@ -127,31 +123,13 @@ declare const ultimate: {
       full?: boolean
       project?: string
       machine?: string
-      chapter?: string
     },
   ): Promise<{ conversation: number; id: number; kind: string; at?: string; excerpt: string }[]>
   /** Live durable tasks and ownership graph. */
   taskGraph(): Promise<unknown>
   /** Model metadata (no credentials or provider headers). */
   models(): Promise<unknown[]>
-  /** Automations as one line each: id, name, trigger, enabled, done, subscribers, prompt (yes/no), fires, script state and its last error. No prompts, script text or secrets. Also reads another project with `{ project }`. */
-  automations(options?: { project?: string; machine?: string }): Promise<
-    {
-      id: string
-      name: string
-      trigger: string
-      enabled: boolean
-      done: boolean
-      subscribers: (number | string)[]
-      prompt: boolean
-      fires: number
-      lastFireAt?: number
-      scope?: 'project'
-      scriptState?: 'writing' | 'running' | 'investigating' | 'failed' | 'stopped' | 'done'
-      lastError?: string
-    }[]
-  >
-  /** Agent definitions for subagents and automations, the files that failed to parse, user or project files replacing a built-in, and the project's `.ultimate/` setup decision: its definitions apply only once trusted. To change one, edit its file. */
+  /** Agent definitions for subagents, the files that failed to parse, user or project files replacing a built-in, and the project's `.ultimate/` setup decision: its definitions apply only once trusted. To change one, edit its file. */
   agents(options?: { project?: string; machine?: string }): Promise<{
     definitions: {
       name: string
@@ -182,7 +160,7 @@ declare const ultimate: {
 ```
 
 - `ultimate.system()`, `projects()`, `uiState()`, `extensions()`, `catalogue()`, `taskGraph()`, `models()` (no
-  credentials or provider headers), `agents()`, `automations()` (the ledger is a session document, so `doc` cannot read it).
+  credentials or provider headers), `agents()`.
 - `ultimate.apis()` lists every enabled extension with an `api.ts` or `refs.ts`, summarised by the first sentence of
   its opening doc comment; `ultimate.api(name)` returns both files under `// <name>/<file>: …` headers. List first,
   read the one you need. Services in them are not callable from codemode; act through `tools.action`.
@@ -196,15 +174,9 @@ declare const ultimate: {
 - `ultimate.trace(query)` and `traceTree(id)`: recorded service, action, reactor, tool and model calls.
 - `ultimate.doc(kind, conversationId?, options?)`: an exported document or `pi.agent`/`pi.inbox`/`pi.live`/`pi.usage`.
 
-### Other chapters
-
-`conversations`, `entries` and `search` take `{ chapter: '<name>' }`: another listed chapter's database is read
-read-only, without starting tasks, in the same compact form. Closed conversations carry their stored metadata, not live
-activity. Unknown names list the chapters; `chapter` and `project` cannot be combined.
-
 ### Other projects
 
-`system`, `conversations`, `entries`, `search`, `trace`, `traceTree`, `doc`, `automations` and `agents` take `{ project, machine? }` and then read that
+`system`, `conversations`, `entries`, `search`, `trace`, `traceTree`, `doc` and `agents` take `{ project, machine? }` and then read that
 project, read-only; `doc` there reads conversation 1 unless one is named. `project` is a name (`my-app`) or a key
 (`github.com/acme/my-app`), case-insensitive. Only a running instance answers, found in this order:
 
@@ -215,15 +187,30 @@ project, read-only; `doc` there reads conversation 1 unless one is named. `proje
 - otherwise, with cloud backups on, the cloud's register names the machine that last backed it up, and the tailnet
   address it registered answers.
 
-The call is the target's `codemode.read {op, args}` action, sent with the target's own `Origin`; on the tailnet, Tailscale Serve's identity header and `tailscale.allow` admit it, the same rule as the UI. Nothing falls back to a copy: a machine that registered no tailnet address ("<name> was last backed up from <machine>, which registered no tailnet address") and an unknown name each fail with a sentence that names the machine or lists the known projects. Answers are capped at 1 MiB of JSON before the script sees them: narrow the read with a smaller `limit`, `kinds` and no `full: true`. Locating and calling the other instance lives in `lib/remote.ts`, shared with Messages’ Ultimate-to-Ultimate messages.
+The call is the target's `codemode.read {op, args}` action, sent with the target's own `Origin`; on the tailnet,
+Tailscale Serve's identity header and `tailscale.allow` admit it, as for the UI. Nothing falls back to a copy: an
+unreachable machine or unknown name fails with a sentence naming it. Answers are capped at 1 MiB of JSON. Locating
+the instance lives in `lib/remote.ts`, shared with `message {to: 'project:<name>'}` (see
+[Messages](../messages/README.md#other-projects-ultimates)).
 
-## Actions from scripts
+## Writes from scripts
 
-`tools.action({ extension, action, args? })` is the one write: an extension action on behalf of this conversation,
-resolving to its JSON result or rejecting with its error. Facets can export `userActions: string[]` to reserve actions
-for the UI (project trust, secrets, provider login); `tools.action` rejects them with
-`<extension>/<action> is a user-only action`. This restriction is not a sandbox against arbitrary agent code. Side
-effects of actions and nested tools are not rolled back when the script fails.
+Agents may change any harness state. Three script-only tools (`callers: ['tools']`, `replay: 'unsafe'`, so a restart
+never runs one twice) do it:
+
+- `tools.action({ extension, action, args? })` calls an extension action on behalf of this conversation, resolving to
+  its JSON result or rejecting with its error; every action the UI calls is open to it. Its summary sends the summary
+  model only the extension and action, never the arguments, which can hold a secret.
+- `tools.setDoc({ kind, value, conversationId? })` replaces a conversation document (any kind `ultimate.doc` reads) in
+  one harness commit.
+- `tools.sql({ query, params? })` or `tools.sql({ statements: [{ query, params? }, …] })` runs SQL on `state.sqlite`
+  through the harness's own connection and queue, in one transaction that rolls back when a statement fails, and
+  returns the rows (a list per statement, at most 10,000 each). SQLite's authorizer refuses transaction control,
+  savepoints, `ATTACH` and every pragma but the schema reads (`table_info`, `index_list`, …), and text after a query's first statement is an error, so a failed batch
+  never leaves part of it committed. The running harness caches documents, conversations and tasks and does not see
+  raw writes to their tables: change those through `setDoc` or an action.
+
+Side effects of actions and nested tools are not rolled back when the script fails.
 
 ## Store
 

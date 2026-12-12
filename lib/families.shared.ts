@@ -2,13 +2,7 @@ import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
 
 export type ModelRef = { provider: string; modelId: string }
 
-export type FamilySpec = {
-  model?: string
-  thinking?: ModelThinkingLevel
-  color?: string
-  backup?: string
-  backupOnRateLimit?: true
-}
+export type FamilySpec = { model?: string; thinking?: ModelThinkingLevel; color?: string }
 
 export type Families = {
   families: Record<string, FamilySpec & { color: string }>
@@ -38,7 +32,6 @@ export const BUILTIN_FAMILIES: Record<string, FamilySpec & { color: FamilyColor 
   fast: { model: 'openai-codex/gpt-6.1-sol', color: 'amber' },
   tiny: { model: 'openai-codex/gpt-6-luna', thinking: 'low', color: 'emerald' },
   design: { model: 'claude-code/claude-opus-5-5', color: 'pink' },
-  chat: { model: 'claude-code/claude-opus-5-5', thinking: 'low', color: 'rose' },
 }
 
 export const FEATURES = {
@@ -80,13 +73,9 @@ export function parseFamilies(value: unknown): {
     if (!isFamilyName(name))
       throw new Error(`modelFamilies.families.${name}: lowercase letters, digits and - only`)
     if (!isObject(spec)) throw new Error(`modelFamilies.families.${name} must be an object`)
-    const { model, thinking, color, backup, backupOnRateLimit } = spec
+    const { model, thinking, color } = spec
     if (model !== undefined && (typeof model !== 'string' || !isRef(model)))
       throw new Error(`modelFamilies.families.${name}.model must be "provider/id"`)
-    if (backup !== undefined && (typeof backup !== 'string' || !isRef(backup)))
-      throw new Error(`modelFamilies.families.${name}.backup must be "provider/id"`)
-    if (backupOnRateLimit !== undefined && backupOnRateLimit !== true)
-      throw new Error(`modelFamilies.families.${name}.backupOnRateLimit must be true or absent`)
     if (thinking !== undefined && (typeof thinking !== 'string' || !levels.has(thinking)))
       throw new Error(
         `modelFamilies.families.${name}.thinking must be one of ${[...levels].join(', ')}`,
@@ -99,8 +88,6 @@ export function parseFamilies(value: unknown): {
       ...(model ? { model } : {}),
       ...(thinking ? { thinking: thinking as ModelThinkingLevel } : {}),
       ...(color ? { color } : {}),
-      ...(backup ? { backup } : {}),
-      ...(backupOnRateLimit ? { backupOnRateLimit } : {}),
     }
   }
   if (value.assign !== undefined && !isObject(value.assign))

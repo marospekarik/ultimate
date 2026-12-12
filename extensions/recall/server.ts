@@ -154,9 +154,7 @@ export default function recall(host: ExtensionHost) {
             return { messages: [...request.messages, ...placed.model!] }
           }
           const usage = await api.snapshot(ContextUsageDoc, id, ctx)
-          const lineage = host.need(LineageApi)
-          const found = await lineage.memoriesOf(id, ctx)
-          const memories = found?.memories ?? {}
+          const memories = await host.need(LineageApi).memories(ctx)
           const tokens = usage?.tokens
           const percent = usage?.percent
           const signal = AbortSignal.any([
@@ -171,7 +169,9 @@ export default function recall(host: ExtensionHost) {
             (await classify.paused(signal))
           ) {
             await host.harness().commit(async (tx) => {
-              ;(await tx.doc(Recall, id)).last = input.id
+              const doc = await tx.doc(Recall, id)
+              delete doc.pending
+              doc.last = input.id
             }, ctx)
             return undefined
           }
@@ -227,7 +227,6 @@ export default function recall(host: ExtensionHost) {
             }
             const data: Recalled = {
               input: message.id,
-              root: found!.root,
               memories: picked.map(({ slug, item, confidence }) => ({
                 slug,
                 line: item.line,

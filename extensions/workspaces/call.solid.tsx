@@ -1,4 +1,4 @@
-import { GitPullRequest, LoaderCircle } from '@lucide/solid'
+import { LoaderCircle } from '@lucide/solid'
 import { createMemo, createSignal, Match, Show, Switch } from 'solid-js'
 import {
   Tool,
@@ -15,7 +15,6 @@ import type { LanderOutcome, QueueEntry, SubmitResult, WorkspaceIndex } from './
 
 type Submission =
   | (QueueEntry & { position: number; landing: boolean; outcome?: undefined })
-  | (QueueEntry & { outcome: LanderOutcome; landing?: undefined; position?: undefined })
   | (Omit<WorkspaceIndex['results'][string], 'outcome'> & {
       outcome: LanderOutcome
       landing?: undefined
@@ -30,11 +29,6 @@ function useSubmission(id: () => string | undefined) {
     const index = workspace()
     if (!submission || !index) return undefined
     const queued = index.queue.find((item) => item.id === submission)
-    if (queued?.pr)
-      return {
-        ...queued,
-        outcome: { outcome: 'pr', pr: queued.pr, divergence: queued.divergence },
-      }
     if (queued)
       return {
         ...queued,
@@ -59,20 +53,6 @@ function StatusChip(props: { state: Submission }) {
   const outcome = () => props.state.outcome
   return (
     <Switch fallback={<span class={chip}>queued #{props.state.position}</span>}>
-      <Match when={outcome()?.outcome === 'pr' && outcome()!.pr}>
-        {(pr) => (
-          <a
-            class={cn(chip, 'text-brand hover:underline')}
-            href={pr().url}
-            rel="noreferrer"
-            target="_blank"
-            title={pr().url}
-          >
-            <GitPullRequest class="size-3 shrink-0" />
-            PR #{pr().number} open
-          </a>
-        )}
-      </Match>
       <Match when={outcome()}>
         {(result) => {
           const failed = () => result().outcome === 'failed'

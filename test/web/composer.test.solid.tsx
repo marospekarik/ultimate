@@ -53,18 +53,12 @@ vi.mock('../../web/src/sdk/client.ts', async () => {
   }
 })
 
-import { fillComposer, getDraft, setDraftText } from '../../web/src/app/drafts.ts'
+import { fillComposer, getDraft } from '../../web/src/app/drafts.ts'
 import { Composer } from '../../web/src/app/composer.solid.tsx'
 import { Dock, StatusLine } from '../../web/src/app/shell.solid.tsx'
 import { registry, store, uiState } from '../../web/src/sdk/client.ts'
 import { Button } from '../../web/src/components/ui/button.solid.tsx'
-import {
-  ComposerPrefix,
-  ComposerRedirect,
-  Dictation,
-  provide,
-  writingAs,
-} from '../../web/src/sdk/solid.ts'
+import { ComposerRedirect, Dictation, provide, writingAs } from '../../web/src/sdk/solid.ts'
 import type { ComposerTarget, SolidInboxProps } from '../../web/src/sdk/solid.ts'
 
 const faux = { provider: 'faux', id: 'faux-1', available: true }
@@ -252,44 +246,6 @@ it('withdraws a queued steer into the next steer, and restores both when the sub
     text: 'first steer\nsecond steer',
     error: 'model offline',
   })
-})
-
-it('puts a provided prefix before the sent text and reports it sent only once accepted', async () => {
-  const sent = vi.fn<() => void>()
-  await registry.setLoaders({
-    '/extensions/prefix/web.solid.tsx': async () => ({
-      default: {
-        provides: [
-          provide(
-            ComposerPrefix,
-            (input) => () =>
-              input().conversation === 14 ? { text: 'about message #3', sent } : undefined,
-          ),
-        ],
-      },
-    }),
-  })
-  await show(14)
-  renderSolid(() => <Composer />)
-  await settle()
-  flush()
-  harness.failSubmit = true
-  const send = (text: string) =>
-    act([
-      { ref: 'Prompt for conversation #14', action: 'setValue', args: [text] },
-      { ref: 'Send prompt to conversation #14', action: 'press' },
-    ])
-  await send('refused')
-  expect(sent).not.toHaveBeenCalled()
-  expect(getDraft(14).get().text).toBe('refused')
-  harness.failSubmit = false
-  await send('accepted')
-  expect(submits().map((post) => post.body)).toEqual([
-    { text: 'about message #3\n\nrefused', images: [] },
-    { text: 'about message #3\n\naccepted', images: [] },
-  ])
-  expect(sent).toHaveBeenCalledOnce()
-  await registry.setLoaders({})
 })
 
 it("leaves a person's queued steer to them when an agent sends or presses ↑ on their page", async () => {
@@ -486,18 +442,6 @@ it('passes the core row to an inbox renderer', async () => {
   await registry.setLoaders({})
 })
 
-it('writes a typed draft to storage once per frame and on pagehide, not per keystroke', async () => {
-  const draft = getDraft('burst')
-  const write = vi.spyOn(Storage.prototype, 'setItem')
-  for (const text of ['a', 'ab', 'abc']) setDraftText(draft, text)
-  expect(draft.get().text).toBe('abc')
-  expect(write).not.toHaveBeenCalled()
-  dispatchEvent(new Event('pagehide'))
-  expect(write).toHaveBeenCalledTimes(1)
-  expect(localStorage.getItem('ultimate.draft.burst')).toBe('abc')
-  write.mockRestore()
-})
-
 it('keeps a typed draft per conversation across a switch', async () => {
   await show(9)
   const container = renderSolid(() => <Composer />)
@@ -657,7 +601,6 @@ it('a transcript that arrives after the box switched drafts lands in the draft i
   setKey('dictated-b')
   flush()
   later!('late words')
-  dispatchEvent(new Event('pagehide'))
   expect(getDraft('dictated-a').get().text).toBe('late words')
   expect(getDraft('dictated-b').get().text).toBe('')
   await registry.setLoaders({})

@@ -150,6 +150,39 @@
   --animate-sweep: sweep 2.4s linear infinite;
   /* A band gliding edge to edge and back, eased at each end; transform only, so the compositor runs it while the page works. */
   --animate-glide: glide 2.4s ease-in-out infinite alternate;
+  /* A live work step rising into its slot, and the one before it tucking up into the fold above. */
+  --animate-step-in: step-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-step-out: step-out 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* The live step strip folding up into the settled header once the answer starts. */
+  --animate-tuck: tuck 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* A count that just grew settles into place. */
+  --animate-tick: tick 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+
+  @keyframes step-in {
+    from {
+      opacity: 0;
+      transform: translateY(70%);
+    }
+  }
+  @keyframes step-out {
+    to {
+      opacity: 0;
+      transform: translateY(-80%);
+    }
+  }
+  @keyframes tuck {
+    to {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+  }
+  @keyframes tick {
+    from {
+      opacity: 0.4;
+      transform: translateY(-3px);
+    }
+  }
 
   @keyframes shimmer {
     from {
@@ -303,7 +336,7 @@
 
 /* A section or group heading in the chrome (panels, sidebar sections, picker groups): quiet sentence-case mono. */
 @utility section-label {
-  @apply font-mono text-[11px] font-normal tracking-normal text-muted-foreground normal-case;
+  @apply font-mono text-[0.6875rem] font-normal tracking-normal text-muted-foreground normal-case;
 }
 
 @layer base {
@@ -334,7 +367,7 @@
   }
   /* An app, not a page: swipes and scrolls past an end never navigate back or pull to refresh. */
   /* Clipped sideways: on Android anything wider than the screen widens the layout viewport and zooms the whole app out,
-     leaving it stuck short and narrow (docs/pixel-fold.md). */
+     leaving it stuck short and narrow. */
   html,
   body {
     overscroll-behavior: none;
@@ -354,12 +387,6 @@
   .safe-area:has(textarea:focus, input:focus, [contenteditable]:focus) {
     --inset-bottom: 0px;
   }
-  /* A native app (web/src/sdk/native.ts) that hides the status bar sets native-cutout: the title bar takes the top
-     strip (the phone's top bar does the same in its own classes), stepping around the camera hole by the width the app measured. */
-  .native-cutout [data-ui='titlebar'] {
-    padding-left: var(--titlebar-left);
-    padding-right: max(0.75rem, var(--titlebar-right));
-  }
   /* Installed on a phone, the status line's ends sit in from the rounded corners, so it reaches down into the
      home-indicator band: no empty strip under it, its items still 14px clear of the bottom edge and the indicator. */
   @media (display-mode: standalone) and (width < 45rem) {
@@ -371,7 +398,7 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
-    font-size: 14px;
+    font-size: 0.875rem;
     font-feature-settings: 'cv11', 'ss03';
   }
   ::selection {
@@ -443,6 +470,9 @@
   [data-ui='composer'] {
     padding: 0;
     max-width: none;
+    & [data-ui='composer-top'] {
+      padding-inline: 0.75rem;
+    }
     & form {
       border-width: 1px 0 0;
       border-radius: 1rem 1rem 0 0;
@@ -455,60 +485,12 @@
   }
 }
 
+/* Touch browsers zoom into a focused field set smaller than 16px. Unlayered, so it wins over text utilities. */
 @media (pointer: coarse) {
-  /* The transcript keeps to about 70 characters a line, the width that reads at arm's length. */
-  :root {
-    --reading-width: 38rem;
-  }
-  /* Type a finger's length away: the dense desktop sizes step up to 13px for meta and 16px for body, in rem so the
-     browser's font size and zoom scale them. Badges and avatars below 10px keep their size inside their fixed box. */
-  body {
-    font-size: 1rem;
-  }
-  :is(
-    .text-\[10px\],
-    .text-\[10\.5px\],
-    .text-\[11px\],
-    .text-\[11\.5px\],
-    .text-\[12px\],
-    .text-\[12\.5px\],
-    .text-\[13px\],
-    .text-xs
-  ) {
-    font-size: 0.8125rem;
-  }
-  .text-\[13\.5px\] {
-    font-size: 0.875rem;
-  }
-  :is(.text-\[14px\], .text-\[14\.5px\], .text-\[15px\], .text-\[15\.5px\], .text-sm) {
-    font-size: 1rem;
-  }
-  /* Touch browsers zoom into a focused field set smaller than 16px: fields stay at 16px, after the map and more specific
-     than its classes. */
-  :is(input, textarea, select),
-  :is(input, textarea, select)[class] {
-    font-size: 1rem;
-  }
-  /* A finger needs 44px: the bars grow to hold controls that size. */
-  :is([data-ui='titlebar'], [data-ui='conversation-header']) {
-    height: 2.75rem;
-  }
-  [data-ui='surface-tabs'] {
-    height: 100%;
-  }
-  :is([data-ui='titlebar'], [data-ui='conversation-header'], [data-ui='prompt-box'])
-    :is(button, [role='button']) {
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-  }
-}
-
-/* A touch keyboard on an unfolded foldable leaves about 320 px: the conversation header and the status line give way
-   to the transcript until the keyboard closes. The title bar stays: it holds the surface tabs (Agent, Inbox, …). */
-@media (pointer: coarse) and (width >= 45rem) and (height < 30rem) {
-  .safe-area:has(textarea:focus, input:focus, [contenteditable]:focus)
-    :is([data-ui='conversation-header'], .status-line) {
-    display: none;
+  input,
+  textarea,
+  select {
+    font-size: 16px;
   }
 }
 
@@ -529,13 +511,13 @@
     @apply mb-0;
   }
   & h1 {
-    @apply mt-5 mb-2 text-[17px] leading-[1.2] font-semibold tracking-tight;
+    @apply mt-5 mb-2 text-[1.0625rem] leading-[1.2] font-semibold tracking-tight;
   }
   & h2 {
-    @apply mt-5 mb-2 text-[15.5px] leading-[1.333] font-semibold tracking-tight;
+    @apply mt-5 mb-2 text-[0.9688rem] leading-[1.333] font-semibold tracking-tight;
   }
   & :is(h3, h4, h5, h6) {
-    @apply mt-4 mb-1.5 text-[14px] leading-[1.4] font-semibold;
+    @apply mt-4 mb-1.5 text-[0.875rem] leading-[1.4] font-semibold;
   }
   & :is(p, ul, ol, blockquote) {
     @apply my-2.5;
@@ -588,7 +570,7 @@
     contain-intrinsic-size: auto 200px;
   }
   & .code-block-header {
-    @apply flex h-7 items-center px-3 text-[11px] leading-[1.333] text-muted-foreground;
+    @apply flex h-7 items-center px-3 text-[0.6875rem] leading-[1.333] text-muted-foreground;
     & > span {
       @apply ml-1 font-mono lowercase;
     }
@@ -597,7 +579,7 @@
     }
   }
   & .code-block pre {
-    @apply max-h-[400px] overflow-auto px-3 pt-0 pb-2.5 font-mono text-[12px] leading-[1.6];
+    @apply max-h-[400px] overflow-auto px-3 pt-0 pb-2.5 font-mono text-[0.75rem] leading-[1.6];
   }
   & .table {
     @apply my-3 flex flex-col rounded-md border border-border/80;
@@ -614,7 +596,7 @@
       @apply divide-y divide-border;
     }
     & :is(th, td) {
-      @apply px-3 py-1.5 text-[13px] leading-[1.43];
+      @apply px-3 py-1.5 text-[0.8125rem] leading-[1.43];
     }
     & th {
       @apply text-left font-semibold whitespace-nowrap;
@@ -630,7 +612,7 @@
  * spacing, across the full card width. Tool output keeps the dense `.markdown` above.
  */
 [role='log'] .markdown:not(.group\/tool .markdown) {
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.6;
   letter-spacing: -0.003em;
   font-optical-sizing: auto;
@@ -666,33 +648,23 @@
     letter-spacing: 0;
   }
   & .code-block pre {
-    font-size: 12.5px;
+    font-size: 0.7813rem;
   }
   & .table :is(th, td) {
-    font-size: 13.5px;
+    font-size: 0.8438rem;
     letter-spacing: 0;
   }
 }
 
 /* Thinking stays a quieter aside, a step below the prose. */
 [role='log'] .group\/reasoning .markdown {
-  font-size: 13.5px;
+  font-size: 0.8438rem;
 }
 
 /* The user's own turns read at the same size. */
 [role='log'] .is-user > div > p {
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.6;
   letter-spacing: -0.003em;
   font-feature-settings: normal;
-}
-
-/* On touch the prose and the user's turns read at 16px, thinking a step below. */
-@media (pointer: coarse) {
-  :is([role='log'] .markdown:not(.group\/tool .markdown), [role='log'] .is-user > div > p) {
-    font-size: 1rem;
-  }
-  [role='log'] .group\/reasoning .markdown {
-    font-size: 0.875rem;
-  }
 }

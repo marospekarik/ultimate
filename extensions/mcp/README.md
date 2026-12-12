@@ -25,19 +25,8 @@ Connects the MCP servers in `mcpServers` and lets agents use their tools through
 - **Secrets:** `${NAME}` in `args`, `env`, `url` or `headers` is replaced by the secret `NAME` from the Secrets panel (⌘K → Secrets). Never write a token inline. Each such name is declared as a secret, so the Secrets panel lists it, set or missing, with the servers using it. A missing secret fails that server with its name and an Add button; saving it there connects the server again.
 - **Precedence:** user and project servers merge by name; a project entry replaces a user entry of the same name. Project servers run commands, so they load only once the project's setup is trusted (`host.projectSettings()` is empty before).
 - `"disabled": true` leaves a server out.
-- **Per person, per project:** the popover's switch turns a server off for the current project, and its pin runs it only in the projects you pin it in. Both go to `~/.ultimate/mcp.json`, keyed by server name and the project's main checkout, never into a settings file: `{ "servers": { "files": { "only": ["/path/to/my-app"] }, "my-server": { "off": ["/path/to/other-app"] } } }`. A switch reloads only this extension (`host.reloadSelf()`), not the web UI; a hand edit of the file applies at the next reload. A server that is off in a project is listed there as `off` and is not in the agents' `mcp` tool.
 
-Saving either settings file reconnects every server.
-
-## OAuth sign-in
-
-An HTTP server without an `Authorization` header in its `headers` may be behind OAuth. When it answers 401 and no stored token works, it is `needs-sign-in`: it does not retry, and the agents' `mcp` tool says the user signs in from the chip. Its row's **Sign in** opens the authorization server in a new tab (pi-mcp's `@earendil-works/pi-mcp/oauth`: discovery from the `WWW-Authenticate` challenge, PKCE, a token refresh before expiry and after a 401).
-
-- **Client:** sign-in identifies as pi's public client, the Client ID Metadata Document `https://pi.dev/oauth/client.json`, so the consent page names pi. An authorization server that does not support those documents falls back to dynamic client registration.
-- **Redirect:** that document lists only loopback redirect URIs, so each sign-in listens on `http://127.0.0.1:<free port>/callback/…` of the machine Ultimate runs on, in the process of that project's instance, until it completes or the instance stops. In a browser on that machine the redirect completes it. On a phone or another device the redirect lands on a page that does not load: paste its address into the row's field and press **Finish** (`completeSignIn`), which checks its path and `state` before exchanging the code.
-- **Tokens:** `~/.ultimate/mcp-auth.json` (mode 0600), keyed by server name and URL, shared by every project's instance; never in a transcript, document or action result. Refreshes take a lock per server in `~/.ultimate/mcp-auth-locks/`, so two instances never spend one rotating refresh token. **Sign out** (`signOut`) deletes the server's entry and connects again.
-
-Actions: `signIn {name}` → `{url}` (no `url` when stored tokens were refreshed instead), `completeSignIn {name, redirectUrl}` and `signOut {name}` → every server's state.
+Saving either settings file reconnects every server. OAuth is not supported yet: a server behind OAuth needs a token or service credentials in headers.
 
 ## Tool
 
@@ -53,6 +42,6 @@ Servers connect when the server opens, each on its own: a failing one never bloc
 
 ## UI
 
-The status line's `mcp 2/3` chip counts connected out of configured servers, turns red while one failed, and is hidden when none is configured. Its popover lists each server with its transport, source, state or tool count, the error and the next retry, an only-here pin, a reconnect button, an on/off switch and, for OAuth, Sign in, the paste field and Sign out; it counts only servers that are on, and reads `mcp off` when all are off. The Extensions panel's `mcp` row lists the same servers when opened.
+The status line's `mcp 2/3` chip counts connected out of configured servers, turns red while one failed, and is hidden when none is configured. Its popover lists each server with its transport, source, state or tool count, the error and the next retry, and a reconnect button. The Extensions panel's `mcp` row lists the same servers when opened.
 
-Actions: `status` → every server's state; `reconnect {name}` → connects one again and returns the states; `choose {name, enabled}` switches one on or off for this project and `choose {name, only}` runs it only here (`true`) or everywhere again (`false`).
+Actions: `status` → every server's state; `reconnect {name}` → connects one again and returns the states.

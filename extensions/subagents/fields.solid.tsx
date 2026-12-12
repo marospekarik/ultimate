@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web'
-import { createMemo, createSignal, For, onSettled, Show } from 'solid-js'
+import { createMemo, createSignal, For, Show } from 'solid-js'
 import { Markdown } from '@/components/markdown/markdown.solid.tsx'
 import { Checkbox } from '@/components/ui/checkbox.solid.tsx'
 import { Textarea } from '@/components/ui/input.solid.tsx'
@@ -8,7 +8,6 @@ import { Switch } from '@/components/ui/switch.solid.tsx'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@/components/ui/tabs.solid.tsx'
 import type { ModelsResponse } from '@/sdk/solid'
 import { cn } from '@/sdk/solid'
-import { FAMILY_COLORS } from '../../lib/families.shared.ts'
 import type { ModelRef } from './refs.ts'
 
 export function Field(props: {
@@ -24,7 +23,9 @@ export function Field(props: {
         <span class="ml-auto empty:hidden">{props.aside}</span>
       </div>
       {props.children}
-      <p class="text-[11.5px] leading-snug text-muted-foreground/80 empty:hidden">{props.hint}</p>
+      <p class="text-[0.7188rem] leading-snug text-muted-foreground/80 empty:hidden">
+        {props.hint}
+      </p>
     </div>
   )
 }
@@ -38,7 +39,7 @@ export function ToggleField(props: {
 }) {
   return (
     <Field label={props.label} hint={props.hint}>
-      <label class="flex items-center justify-between rounded-md border border-border/80 bg-background px-2 py-1.5 text-[13px]">
+      <label class="flex items-center justify-between rounded-md border border-border/80 bg-background px-2 py-1.5 text-[0.8125rem]">
         {props.text}
         <Switch
           aria-label={props.label}
@@ -51,7 +52,7 @@ export function ToggleField(props: {
 }
 
 export const inputClass =
-  'w-full rounded-md border border-border/80 bg-background px-2 py-1.5 text-[13px] outline-none placeholder:text-muted-foreground/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 aria-invalid:border-error/70'
+  'w-full rounded-md border border-border/80 bg-background px-2 py-1.5 text-[0.8125rem] outline-none placeholder:text-muted-foreground/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 aria-invalid:border-error/70'
 
 export function Segmented<T extends string>(props: {
   value: T
@@ -124,7 +125,7 @@ export function ResourcesField(props: {
   return (
     <Field
       aside={
-        <label class="flex items-center gap-1.5 font-sans text-[11.5px] text-muted-foreground">
+        <label class="flex items-center gap-1.5 font-sans text-[0.7188rem] text-muted-foreground">
           {tools() ? 'inherit all' : 'all skills'}
           <Switch
             checked={props.value === null}
@@ -138,7 +139,7 @@ export function ResourcesField(props: {
     >
       <div
         class={cn(
-          'grid grid-cols-2 gap-x-3 gap-y-0.5 rounded-md border border-border/70 px-2 py-1.5 font-mono text-[11.5px]',
+          'grid grid-cols-2 gap-x-3 gap-y-0.5 rounded-md border border-border/70 px-2 py-1.5 font-mono text-[0.7188rem]',
           props.value === null && 'opacity-50',
         )}
       >
@@ -186,66 +187,7 @@ const tabs = [
   { value: 'file', label: 'File' },
 ] as const
 
-const nameColors = [
-  FAMILY_COLORS.sky,
-  FAMILY_COLORS.violet,
-  FAMILY_COLORS.amber,
-  FAMILY_COLORS.emerald,
-  FAMILY_COLORS.pink,
-  FAMILY_COLORS.teal,
-]
-const nameStyle = nameColors
-  .map(
-    (color, index) =>
-      `::highlight(agent-name-${index}) { background-color: color-mix(in oklab, ${color} 28%, transparent); }`,
-  )
-  .join('\n')
-
-const colorOf = (name: string) =>
-  Array.from(name, (char) => char.charCodeAt(0)).reduce((sum, code) => sum + code, 0) %
-  nameColors.length
-
-function highlightAgentNames(root: HTMLElement, names: readonly string[]) {
-  const escaped = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  const pattern = new RegExp(`(?<![\\w@-])@?(${escaped.join('|')})(?![\\w-])`, 'g')
-  const ranges: Range[][] = nameColors.map(() => [])
-  if (names.length > 0) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (node.parentElement?.closest('pre')) continue
-      for (const match of node.textContent!.matchAll(pattern)) {
-        const range = new Range()
-        range.setStart(node, match.index)
-        range.setEnd(node, match.index + match[0].length)
-        ranges[colorOf(match[1])].push(range)
-      }
-    }
-  }
-  ranges.forEach((list, index) => CSS.highlights.set(`agent-name-${index}`, new Highlight(...list)))
-}
-
-function AgentNamesMarkdown(props: { agents: readonly string[]; text: string }) {
-  let root: HTMLDivElement | undefined
-  onSettled(() => {
-    const show = () => highlightAgentNames(root!, props.agents)
-    const observer = new MutationObserver(show)
-    observer.observe(root!, { childList: true, subtree: true, characterData: true })
-    show()
-    return () => {
-      observer.disconnect()
-      nameColors.forEach((_, index) => CSS.highlights.delete(`agent-name-${index}`))
-    }
-  })
-  return (
-    <div ref={(element) => (root = element)}>
-      <style>{nameStyle}</style>
-      <Markdown text={props.text} />
-    </div>
-  )
-}
-
 export function InstructionsEditor(props: {
-  agents: readonly string[]
   value: string
   onChange: (value: string) => void
   file?: string
@@ -257,7 +199,7 @@ export function InstructionsEditor(props: {
       bind={[tab, select]}
       class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-border/80 bg-background focus-within:border-ring"
     >
-      <div class="flex items-center gap-1 border-b border-border/70 px-1.5 py-1 font-mono text-[11px]">
+      <div class="flex items-center gap-1 border-b border-border/70 px-1.5 py-1 font-mono text-[0.6875rem]">
         <TabsList aria-label="Prompt view" class="inline-flex gap-1 border-0 p-0">
           <For each={props.file === undefined ? tabs.slice(0, 2) : tabs}>
             {(item) => (
@@ -272,23 +214,23 @@ export function InstructionsEditor(props: {
       <TabsPanel class="flex min-h-0 flex-1 flex-col" value="write">
         <Textarea
           aria-label="Instructions"
-          class="min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent p-3 font-mono text-[12.5px] focus-visible:ring-0"
+          class="min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent p-3 font-mono text-[0.7813rem] focus-visible:ring-0"
           onValueChange={(value) => props.onChange(value)}
           placeholder="What this agent does and how it reports back…"
           value={props.value}
         />
       </TabsPanel>
-      <TabsPanel class="min-h-0 flex-1 overflow-y-auto p-3 text-[13px]" value="preview">
+      <TabsPanel class="min-h-0 flex-1 overflow-y-auto p-3 text-[0.8125rem]" value="preview">
         <Show
           when={props.value.trim()}
           fallback={<p class="text-muted-foreground/70">Nothing to preview.</p>}
         >
-          <AgentNamesMarkdown agents={props.agents} text={props.value} />
+          <Markdown text={props.value} />
         </Show>
       </TabsPanel>
       <Show when={props.file !== undefined}>
         <TabsPanel
-          class="min-h-0 flex-1 overflow-auto p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-muted-foreground"
+          class="min-h-0 flex-1 overflow-auto p-3 font-mono text-[0.75rem] leading-relaxed whitespace-pre-wrap text-muted-foreground"
           render={(panel) => <pre {...panel} />}
           value="file"
         >

@@ -12,7 +12,7 @@ import {
 } from '@earendil-works/pi-durable'
 import type { ActionContext } from '../../server/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { Backups, Family, LoginChanged } from './api.ts'
+import { Family, LoginChanged } from './api.ts'
 import { implementAction } from '../../lib/actions.ts'
 import type { ActionInput } from '../../lib/actions.ts'
 import {
@@ -31,7 +31,6 @@ import type { SaveFamilies } from './refs.ts'
 import { DEFAULT_FAMILY } from '../../lib/families.shared.ts'
 import { familiesView, saveFamilies, setDefault } from './families.ts'
 import { checkLogin, fallback, loginChecks as newLoginChecks } from './fallback.ts'
-import { backups, Limits } from './backup.ts'
 import { inProcess } from '../../lib/errors.shared.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
@@ -58,10 +57,9 @@ export const Logins = defineDoc<{ flows: Record<string, LoginFlow> }>({
   fork: 'initial',
   initial: () => ({ flows: {} }),
 })
-export const docs = [Logins, Family, Limits]
+export const docs = [Logins, Family]
 
 interface ProcessLocalLoginFlow {
-  provider: string
   controller: AbortController
   answer?: (value: string) => void
   writes: Promise<void>
@@ -92,10 +90,9 @@ function running(host: ExtensionHost, args: ActionInput<{ flowId: string }>) {
 }
 const withoutUndefined = <T>(value: T): MutableJson<T> => JSON.parse(JSON.stringify(value))
 
-export const userActions = ['login', 'answer', 'cancel', 'logout']
 export const traceSealed = true
 
-const invalidateLoginHealthBestEffort = async (host: ActionContext['host'], provider: string) =>
+const recordLoginChangeBestEffort = async (host: ActionContext['host'], provider: string) =>
   host
     .harness()
     .commit((tx) => host.emit(tx, LoginChanged, { provider }), context)
@@ -151,10 +148,7 @@ export const actions = {
       for (const key of finished.slice(0, -FINISHED_LOGIN_FLOW_LIMIT)) delete flows[key]
       flows[flowId] = { provider, type, status: 'running', events: [] }
     }, context)
-    for (const earlier of live.values())
-      if (earlier.provider === provider) earlier.controller.abort()
     const flow: ProcessLocalLoginFlow = {
-      provider,
       controller: new AbortController(),
       writes: Promise.resolve(),
     }
@@ -221,7 +215,7 @@ export const actions = {
         .then(() => (signal.aborted ? 'cancel' : 'complete'), credentialSafeLoginRejection)
         .then(async (status) => {
           live.delete(flowId)
-          if (status === 'complete') await invalidateLoginHealthBestEffort(host, provider)
+          if (status === 'complete') await recordLoginChangeBestEffort(host, provider)
           return queueLoginDocumentUpdate((state) => {
             state.status = status
             delete state.prompt
@@ -248,7 +242,7 @@ export const actions = {
   logout: implementAction(LogoutAction, async (args, { host }) => {
     const provider = text(args, 'provider')
     await host.modelRuntime.logout(provider)
-    await invalidateLoginHealthBestEffort(host, provider)
+    await recordLoginChangeBestEffort(host, provider)
     return null
   }),
   refreshCatalog: implementAction(RefreshCatalogAction, async (_args, { host, signal }) => {
@@ -262,8 +256,6 @@ export const actions = {
 export default function models(host: ExtensionHost) {
   const live = liveFlows(host)
   const loginChecks = host.resource('models.login-checks', newLoginChecks)
-  const backup = backups(host)
-  host.implement(Backups, backup.service)
   host.onOpen(async () => {
     await host.harness().commit(async (tx) => {
       const { flows } = await tx.doc(Logins, ROOT_CONVERSATION_ID)
@@ -276,7 +268,6 @@ export default function models(host: ExtensionHost) {
   })
   return defineExtension({
     name: 'models',
-    tasks: backup.tasks,
     hooks: [
       hook(GenerationTask, {
         // Pi upstream: @earendil-works/pi-durable@1.9.0 — patched transactional beforeInput hook.
@@ -284,9 +275,8 @@ export default function models(host: ExtensionHost) {
           const agent = await host.harness().snapshot(AgentDoc, conversationId, ctx)
           await checkLogin(host, conversationId, agent?.model, loginChecks)
         },
-        beforeInput: async (_input, { tx, conversationId }) =>
-          (await fallback(host, tx, conversationId, loginChecks)) ??
-          backup.followLimit(tx, conversationId),
+        beforeInput: (_input, { tx, conversationId }) =>
+          fallback(host, tx, conversationId, loginChecks),
       }),
     ],
   })

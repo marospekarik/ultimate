@@ -1,6 +1,6 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
-import { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { loadProjectContextFiles, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -15,7 +15,6 @@ import instance, {
   remember,
   seedUserHome,
   stopped,
-  withTailnet,
 } from '../server.ts'
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
 import { prepareHarness } from '../../../server/harness.ts'
@@ -245,6 +244,33 @@ it('copies linked read-only skills into the preview as owner-writable files', as
   await chmod(join(store, 'locked'), 0o755)
 })
 
+// Regression: previews dropped ~/.ultimate/AGENTS.md (and CLAUDE.md), so agents in previews ran
+// without the user's machine-wide instructions.
+it("copies the user's personal instructions into a preview without leaking writes back", async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ultimate-preview-instructions-'))
+  homes.push(root)
+  const [dotfiles, user, copy, project] = ['dotfiles', 'user', 'preview', 'project'].map((name) =>
+    join(root, name),
+  )
+  await mkdir(dotfiles, { recursive: true })
+  await mkdir(join(user, '.ultimate'), { recursive: true })
+  await mkdir(project, { recursive: true })
+  await writeFile(join(dotfiles, 'AGENTS.md'), 'Never print secrets.\n')
+  await symlink(join(dotfiles, 'AGENTS.md'), join(user, '.ultimate/AGENTS.md'))
+  await writeFile(join(user, '.ultimate/CLAUDE.md'), 'Claude instructions.\n')
+
+  await seedUserHome(user, copy)
+
+  const loaded = loadProjectContextFiles({ cwd: project, agentDir: join(copy, '.ultimate') })
+  expect(loaded[0]).toEqual({
+    path: join(copy, '.ultimate/AGENTS.md'),
+    content: 'Never print secrets.\n',
+  })
+  expect(await readFile(join(copy, '.ultimate/CLAUDE.md'), 'utf8')).toBe('Claude instructions.\n')
+  await writeFile(join(copy, '.ultimate/AGENTS.md'), 'Edited in preview.\n')
+  expect(await readFile(join(dotfiles, 'AGENTS.md'), 'utf8')).toBe('Never print secrets.\n')
+})
+
 // Regression: previews wrote through linked ~/.ultimate/extensions/* into the user's dotfiles repository.
 it("gives a preview a private copy of the user's linked extensions", async () => {
   const root = await mkdtemp(join(tmpdir(), 'ultimate-preview-extensions-'))
@@ -260,19 +286,6 @@ it("gives a preview a private copy of the user's linked extensions", async () =>
 
   expect(await readFile(join(dotfiles, 'shell/server.ts'), 'utf8')).toBe('live')
   expect(await readFile(join(copy, '.ultimate/extensions/shell/server.ts'), 'utf8')).toBe('edited')
-})
-
-it('seeds the preview extensions from the given folder, not the live ones', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'ultimate-preview-userext-'))
-  homes.push(root)
-  const [worktree, user, copy] = ['worktree', 'user', 'preview'].map((name) => join(root, name))
-  await mkdir(join(worktree, 'shell'), { recursive: true })
-  await writeFile(join(worktree, 'shell/server.ts'), 'branch')
-  await mkdir(join(user, '.ultimate/extensions/shell'), { recursive: true })
-  await writeFile(join(user, '.ultimate/extensions/shell/server.ts'), 'live')
-  await seedUserHome(user, copy, worktree)
-  expect(await readFile(join(copy, '.ultimate/extensions/shell/server.ts'), 'utf8')).toBe('branch')
-  expect(await readFile(join(user, '.ultimate/extensions/shell/server.ts'), 'utf8')).toBe('live')
 })
 
 // Regression: a linked machine extension's node_modules and .git were dereferenced into the preview
@@ -306,7 +319,6 @@ it('refuses a home that is not absolute before creating anything', async () => {
     want: () => undefined,
     need: () => ({}),
     implement: () => {},
-    react: () => {},
     resource: <T>(_key: string, create: () => T) => create(),
     onClose: () => {},
     onOpen: () => {},
@@ -343,7 +355,6 @@ it('keeps a preview tracked and allows retry when stop cannot clean its home', a
     implement: (_token: unknown, service: PreviewsService) => {
       previews = service
     },
-    react: () => {},
     onClose: () => {},
     onOpen: () => {},
   } as never)
@@ -383,12 +394,6 @@ it('remembers stopped previews across restarts, one per port, the last 50', asyn
   expect(JSON.parse(await readFile(join(home, 'previews.json'), 'utf8'))).toHaveLength(50)
 })
 
-it('starts with no stopped previews in a fresh home', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'ultimate-previews-'))
-  homes.push(home)
-  expect(stopped(hostOver(home)).size).toBe(0)
-})
-
 it('keeps a link on the preview origin even when its path starts with //', () => {
   const link = new URL('http://127.0.0.1:45939//evil.example/x?conversation=1#top')
   expect(at('http://127.0.0.1:45939', link)).toBe(
@@ -410,55 +415,4 @@ it('labels a preview chip with the URL it opens when its text is that link', () 
     ),
   ).toBe('https://rog.tail3a3a66.ts.net:46335/?conversation=3')
   expect(label('the preview', 'http://127.0.0.1:46335/', tailnet)).toBe('the preview')
-})
-
-it('gives a started preview its tailnet address, so a link works from a phone', async () => {
-  const userHome = await mkdtemp(join(tmpdir(), 'instance-tailnet-'))
-  homes.push(userHome)
-  await mkdir(join(userHome, '.ultimate'))
-  await writeFile(
-    join(userHome, '.ultimate/tailscale.json'),
-    JSON.stringify({ ports: { '/work': { port: 41234, owner: '77:token' } } }),
-  )
-  const host = {
-    userHome,
-    want: () => ({ status: () => ({ url: 'https://rog.example.ts.net:4747' }) }),
-  } as never
-  expect(await withTailnet(host, { pid: 77, url: 'http://127.0.0.1:41000' })).toEqual({
-    pid: 77,
-    url: 'http://127.0.0.1:41000',
-    tailnet: 'https://rog.example.ts.net:41234',
-  })
-})
-
-it("stops a conversation's previews when it submits its workspace", async () => {
-  const home = await mkdtemp(join(tmpdir(), 'instance-submit-'))
-  homes.push(home)
-  const host = hostOver(home)
-  const item = {
-    ...preview(40001, 5),
-    home: join(home, 'preview'),
-    temporary: true,
-    child: { exitCode: 0, signalCode: null },
-    output: '',
-  }
-  await mkdir(item.home)
-  host.resource('instance', () => new Map([[item.id, item]]))
-  let react!: (tx: unknown, event: { data: { conversationId: number } }) => Promise<void>
-  instance({
-    ...host,
-    want: () => undefined,
-    need: () => ({}),
-    implement: () => {},
-    react: (_name: string, _events: unknown, handler: typeof react) => {
-      react = handler
-    },
-    onClose: () => {},
-    onOpen: () => {},
-  } as never)
-  await react({}, { data: { conversationId: 6 } })
-  expect(existsSync(item.home)).toBe(true)
-  await react({}, { data: { conversationId: 5 } })
-  expect(existsSync(item.home)).toBe(false)
-  expect([...stopped(hostOver(home)).values()]).toEqual([preview(40001, 5)])
 })

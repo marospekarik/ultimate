@@ -91,14 +91,14 @@ export function createScrollKeeper(options: {
       top: row.getBoundingClientRect().top - viewTop,
     }
   }
-  let resumed =
+  let reading =
     id === undefined ? undefined : (takeFromLastPage(`transcript:${id}`) as Reading | undefined)
   createEffect(
     () => ({ rows: history.entries().length, controller: scroller() }),
     ({ rows, controller }) => {
-      if (!resumed || !controller || rows === 0) return
-      const { entryId, last, top } = resumed
-      resumed = undefined
+      if (!reading || !controller || rows === 0) return
+      const { entryId, last, top } = reading
+      reading = undefined
       const entry = parseEntryId(entryId)
       const row =
         content.querySelector(anchorSelector({ entryId: entry, last })) ??
@@ -263,32 +263,7 @@ export function createScrollKeeper(options: {
     follower.place(scroll.scrollTop + move)
   }
   onSettled(() => {
-    let width = scroll.clientWidth
-    let reading: { row: Element; offset: number } | null = null
-    const noteReading = () => {
-      if (scroll.clientWidth !== width) return
-      const top = scroll.getBoundingClientRect()
-      const line = top.top + pinned.offsetHeight + 1
-      let row = document.elementFromPoint(top.left + top.width / 2, line)
-      while (row) {
-        const below = [...row.children].find((child) => child.getBoundingClientRect().bottom > line)
-        if (!below) break
-        row = below
-      }
-      if (row && content.contains(row))
-        reading = { row, offset: row.getBoundingClientRect().top - top.top }
-    }
-    const keepReadingAcrossWidth = () => {
-      if (scroll.clientWidth === width) return
-      width = scroll.clientWidth
-      const follower = scroller()
-      if (!reading?.row.isConnected || !follower || follower.following()) return
-      const moved = reading.row.getBoundingClientRect().top - scroll.getBoundingClientRect().top
-      follower.place(scroll.scrollTop + moved - reading.offset)
-    }
-    scroll.addEventListener('scroll', noteReading, { passive: true })
     const resize = new ResizeObserver(() => {
-      keepReadingAcrossWidth()
       hold()
       releaseTailOnResize?.()
     })
@@ -300,7 +275,6 @@ export function createScrollKeeper(options: {
     for (const type of inputs) scroll.addEventListener(type, release, { passive: true })
     return () => {
       resize.disconnect()
-      scroll.removeEventListener('scroll', noteReading)
       for (const type of inputs) scroll.removeEventListener(type, release)
     }
   })

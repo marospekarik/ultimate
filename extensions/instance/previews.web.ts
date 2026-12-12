@@ -2,7 +2,6 @@ import type { Preview } from './refs.ts'
 
 export const isLoopback = (hostname: string) =>
   /^(127\.0\.0\.1|localhost|\[::1\])$|\.localhost$/.test(hostname)
-export const previewName = (preview: Preview) => preview.label ?? `#${preview.conversationId}`
 
 export function previewFrameUrl(preview: Preview) {
   if (isLoopback(location.hostname)) return preview.url

@@ -9,8 +9,6 @@ import {
   cn,
   errorMessage,
   events,
-  native,
-  nativeCan,
   ROOT,
   showSurface,
   switchConversation,
@@ -33,21 +31,16 @@ import type { Subscription } from './refs.ts'
 
 type Here = {
   registration?: ServiceWorkerRegistration
-  native?: boolean
-  subscription?: { endpoint: string; unsubscribe(): Promise<unknown> }
+  subscription?: PushSubscription
   error?: string
 }
 const [here, setHere] = createRoot(() => createSignal<Here>({}))
 const update = (change: Partial<Here>) => setHere((previous) => ({ ...previous, ...change }))
 const failed = (error: unknown) => update({ error: errorMessage(error) })
 
-const json = (subscription: PushSubscriptionJSON): Subscription => ({
-  ...(subscription as Omit<Subscription, 'origin'>),
+const json = (subscription: PushSubscription): Subscription => ({
+  ...(subscription.toJSON() as Omit<Subscription, 'origin'>),
   origin: location.origin,
-})
-const nativeSubscription = ({ endpoint }: PushSubscriptionJSON) => ({
-  endpoint: endpoint!,
-  unsubscribe: native.pushUnsubscribe,
 })
 const bytes = (key: string) =>
   Uint8Array.from(atob(key.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0))
@@ -59,20 +52,10 @@ const hasPushSupport =
   'pushManager' in ServiceWorkerRegistration.prototype &&
   'getNotifications' in ServiceWorkerRegistration.prototype
 
-async function launchNative() {
-  update({ native: true })
-  const subscription = await native.pushSubscription()
-  if (!subscription) return
-  update({ subscription: nativeSubscription(subscription) })
-  await writingAs('app', () => api.action(SubscribeAction, { subscription: json(subscription) }))
-}
-
 let launched = false
-async function launch() {
+function launch() {
   if (launched) return
   launched = true
-  if (await nativeCan('push')) return launchNative().catch(failed)
-  if (!hasPushSupport) return
   navigator.serviceWorker
     .register('/sw.js')
     .then(async (registration) => {
@@ -81,7 +64,7 @@ async function launch() {
       if (!subscription || Notification.permission !== 'granted') return
       update({ subscription })
       await writingAs('app', () =>
-        api.action(SubscribeAction, { subscription: json(subscription.toJSON()) }),
+        api.action(SubscribeAction, { subscription: json(subscription) }),
       )
     })
     .catch(failed)
@@ -102,7 +85,6 @@ export function Pusher() {
   )
   const subscribedEndpoint = createMemo(() => here().subscription?.endpoint)
   const workerRegistration = createMemo(() => here().registration)
-  const nativePush = createMemo(() => here().native === true)
 
   createEffect(subscribedEndpoint, (endpoint) => {
     if (!endpoint) return undefined
@@ -126,15 +108,6 @@ export function Pusher() {
       window.removeEventListener('pagehide', hide)
     }
   })
-  createEffect(
-    () => ({ settled: settledTags(), native: nativePush() }),
-    ({ settled, native: inApp }) => {
-      if (!settled || !inApp) return
-      native
-        .closeNotifications(settled.split('\n'))
-        .catch((error: unknown) => console.warn('Closing answered notifications', error))
-    },
-  )
   createEffect(
     () => ({ settled: settledTags(), registration: workerRegistration() }),
     (state) => {
@@ -163,15 +136,15 @@ export function Pusher() {
     },
   )
   onSettled(() => {
-    launch().catch(failed)
     if (!hasPushSupport) return undefined
+    launch()
     const opened = (event: MessageEvent<{ type?: string; url?: string }>) => {
       if (event.data?.type !== 'ultimate:open' || !event.data.url) return
       const url = new URL(event.data.url, location.href)
       const key = url.searchParams.get('inbox')
       if (key) {
         events.emit('inbox:open', { key })
-        showSurface('inbox')
+        showSurface('board')
         return
       }
       const id = parseConversationId(Number(url.searchParams.get('conversation')))
@@ -189,7 +162,6 @@ export function Pusher() {
 }
 
 function blocked() {
-  if (here().native) return undefined
   if (!hasPushSupport)
     return "This browser can't receive push notifications; install Ultimate as an app first."
   if (Notification.permission === 'denied')
@@ -200,20 +172,13 @@ function blocked() {
 async function toggle(on: boolean, source: string) {
   const { registration, subscription } = here()
   update({ error: undefined })
-  if (on && here().native) {
-    const { key } = await api.action(KeyAction, null)
-    const next = await native.pushSubscribe(key)
-    await writingAs(source, () => api.action(SubscribeAction, { subscription: json(next) }))
-    update({ subscription: nativeSubscription(next) })
-  } else if (on && registration) {
+  if (on && registration) {
     const { key } = await api.action(KeyAction, null)
     const next = await registration.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: bytes(key),
     })
-    await writingAs(source, () =>
-      api.action(SubscribeAction, { subscription: json(next.toJSON()) }),
-    )
+    await writingAs(source, () => api.action(SubscribeAction, { subscription: json(next) }))
     update({ subscription: next })
   } else if (!on && subscription) {
     await subscription.unsubscribe()
@@ -224,7 +189,7 @@ async function toggle(on: boolean, source: string) {
   }
 }
 
-const row = 'flex h-8 items-center justify-between gap-2 px-2 text-[12px]'
+const row = 'flex h-8 items-center justify-between gap-2 px-2 text-[0.75rem]'
 
 export function Bell() {
   const [test, setTest] = createSignal<string>()
@@ -256,14 +221,12 @@ export function Bell() {
           Notifications on this device
           <Switch
             checked={on()}
-            disabled={
-              !on() && ((!here().registration && !here().native) || blocked() !== undefined)
-            }
+            disabled={!on() && (!here().registration || blocked() !== undefined)}
             onCheckedChange={(next, details) => void toggle(next, details.source).catch(failed)}
           />
         </label>
         <Show when={message()}>
-          <output class="block px-2 pb-1 text-[11px] leading-4 text-muted-foreground">
+          <output class="block px-2 pb-1 text-[0.6875rem] leading-4 text-muted-foreground">
             {message()}
           </output>
         </Show>
@@ -284,7 +247,7 @@ export function Bell() {
             <Show when={test()}>
               <span
                 class={cn(
-                  'text-[11px] text-muted-foreground',
+                  'text-[0.6875rem] text-muted-foreground',
                   test() !== 'Sent' && test() !== 'Sending…' && 'text-error',
                 )}
               >
@@ -293,7 +256,7 @@ export function Bell() {
             </Show>
           </Button>
         </Show>
-        <div class="border-t border-border/70 px-2 pt-1.5 pb-1 text-[11px] leading-4 text-muted-foreground">
+        <div class="border-t border-border/70 px-2 pt-1.5 pb-1 text-[0.6875rem] leading-4 text-muted-foreground">
           Questions waiting on you, with Approve and Reply; landings; @ultimate's failed runs. None
           while this device shows Ultimate.
         </div>

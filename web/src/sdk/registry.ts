@@ -1,3 +1,4 @@
+import type { EntryRecord } from '@earendil-works/pi-durable'
 import type { Component } from 'solid-js'
 import { deadline } from '../../../lib/timers.shared.ts'
 import type { Cancel } from '../../../lib/timers.shared.ts'
@@ -8,9 +9,7 @@ import { needsAttention } from './types.ts'
 import type {
   CodeBlockRenderer,
   CompactCallTest,
-  CompactDocs,
-  CompactRow,
-  CompactSummaryProps,
+  RootDocs,
   CommandContribution,
   ComposerRenderer,
   Contribution,
@@ -47,7 +46,6 @@ export interface SlotItem {
   version: number
   component: Component
   phone: boolean
-  wide: boolean
 }
 export interface PanelItem extends PanelContribution {
   extension: string
@@ -100,17 +98,12 @@ const objectOf =
     isObject(value) && !Array.isArray(value) && Object.values(value).every(item)
 const isContribution: Check = (value) =>
   isFunction(value) ||
-  fields({
-    component: isComponent,
-    order: optional(isNumber),
-    phone: optional(isBoolean),
-    wide: optional(isBoolean),
-  })(value)
+  fields({ component: isComponent, order: optional(isNumber), phone: optional(isBoolean) })(value)
 
 const shapes: Record<keyof WebExtension, [Check, string]> = {
   slots: [
     objectOf((value) => isContribution(value) || arrayOf(isContribution)(value)),
-    'an object of slot name → a component, { component, order?, phone?, wide? }, or an array of them',
+    'an object of slot name → a component, { component, order?, phone? }, or an array of them',
   ],
   panels: [
     arrayOf(
@@ -153,13 +146,13 @@ const shapes: Record<keyof WebExtension, [Check, string]> = {
   userBubble: [arrayOf(isComponent), 'an array of user bubble components'],
   compact: [
     fields({
-      when: isFunction,
+      when: optional(isFunction),
       tools: optional(arrayOf((tool) => isString(tool) || isFunction(tool))),
+      quietEntries: optional(arrayOf(isString)),
       docs: optional(arrayOf(isString)),
-      thread: optional(isFunction),
-      summary: optional(isComponent),
+      workEntries: optional(arrayOf((entry) => isString(entry) || isFunction(entry))),
     }),
-    'a { when, tools?, docs?, thread?, summary? } object',
+    'a { when?, tools?, quietEntries?, workEntries?, docs? } object',
   ],
   documents: [
     arrayOf(
@@ -320,8 +313,8 @@ function normalize(value: Contribution | readonly Contribution[] | undefined) {
   const list: readonly Contribution[] = Array.isArray(value) ? value : [value as Contribution]
   return list.map((item) =>
     typeof item === 'function'
-      ? { component: item, order: 0, phone: false, wide: false }
-      : { order: 0, phone: false, wide: false, ...item },
+      ? { component: item, order: 0, phone: false }
+      : { order: 0, phone: false, ...item },
   )
 }
 
@@ -335,7 +328,6 @@ export function slotItems(records: readonly ExtensionRecord[], slot: SlotName): 
         component: item.component,
         order: item.order ?? 0,
         phone: item.phone ?? false,
-        wide: item.wide ?? false,
       })),
     )
     .toSorted((a, b) => a.order - b.order)
@@ -356,6 +348,27 @@ export function panelItems(records: readonly ExtensionRecord[]): PanelItem[] {
       (extension?.panels ?? []).map((panel) => ({ ...panel, extension: name, version })),
     )
     .toSorted((a, b) => (a.order ?? 0) - (b.order ?? 0))
+}
+
+export const panelDocs = (panels: readonly PanelItem[]) =>
+  [...new Set(panels.flatMap((panel) => panel.docs ?? []))].toSorted()
+
+export function panelsFor(
+  panels: readonly PanelItem[],
+  conversation: ConversationSummary | undefined,
+  rootDocs: RootDocs,
+  report: (extension: string, error: unknown) => void,
+) {
+  return panels.filter((panel) => {
+    if (!panel.when) return true
+    if (!conversation) return false
+    try {
+      return panel.when(conversation, rootDocs)
+    } catch (error) {
+      report(panel.extension, error)
+      return false
+    }
+  })
 }
 
 export function shownPanels<P extends Pick<PanelItem, 'id' | 'tab'>>(
@@ -539,32 +552,27 @@ export const compactDocs = (records: readonly ExtensionRecord[]) =>
 export function compactTools(
   records: readonly ExtensionRecord[],
   conversation: ConversationSummary | undefined,
-  rootDocs: CompactDocs,
+  rootDocs: RootDocs,
   report: (extension: string, error: unknown) => void,
 ):
   | {
       keeps: CompactCallTest
-      thread?: (row: CompactRow, docs: CompactDocs) => boolean | 'hidden'
-      summary?: {
-        extension: string
-        version: number
-        component: Component<CompactSummaryProps>
-      }
+      quiet: (entry: EntryRecord) => boolean
+      work: (entry: EntryRecord, entries: readonly EntryRecord[]) => boolean
     }
   | undefined {
   if (!conversation) return undefined
-  const matching = records.flatMap(({ name, version, extension }) => {
-    if (!extension?.compact) return []
+  const matching = records.flatMap(({ name, extension }) => {
+    const compact = extension?.compact
+    if (!compact) return []
     try {
-      return extension.compact.when(conversation, rootDocs)
-        ? [{ name, version, compact: extension.compact }]
-        : []
+      return !compact.when || compact.when(conversation, rootDocs) ? [{ name, compact }] : []
     } catch (error) {
       report(name, error)
       return []
     }
   })
-  if (!matching.length) return undefined
+  if (!matching.some(({ compact }) => compact.when)) return undefined
 
   const asks = (kind: 'entries' | 'tools') =>
     new Set(
@@ -576,8 +584,6 @@ export function compactTools(
     )
   const askingKinds = asks('entries')
   const askingTools = asks('tools')
-  const rowRequiresAttentionAndCannotFold = (row: CompactRow) =>
-    askingKinds.has(row.entry.kind) || row.calls.some((call) => askingTools.has(call.name))
   const tools = matching.flatMap(({ name, compact }) =>
     (compact.tools ?? []).map((tool) => ({ name, tool })),
   )
@@ -587,6 +593,14 @@ export function compactTools(
   ])
   const tests = tools.flatMap(({ name, tool }) =>
     typeof tool === 'function' ? [{ name, test: tool }] : [],
+  )
+  const quietKinds = new Set(
+    matching
+      .flatMap(({ compact }) => compact.quietEntries ?? [])
+      .filter((kind) => !askingKinds.has(kind)),
+  )
+  const workEntries = matching.flatMap(({ name, compact }) =>
+    (compact.workEntries ?? []).map((test) => ({ name, test })),
   )
   return {
     keeps: (call, docs) =>
@@ -599,26 +613,17 @@ export function compactTools(
           return false
         }
       }),
-    thread: matching.some(({ compact }) => compact.thread)
-      ? (row, docs) => {
-          if (rowRequiresAttentionAndCannotFold(row)) return true
-          const verdicts = matching.map(({ name, compact }) => {
-            try {
-              return compact.thread?.(row, docs) ?? false
-            } catch (error) {
-              report(name, error)
-
-              const keepRowReadableOnPredicateFailure = true
-              return keepRowReadableOnPredicateFailure
-            }
-          })
-          if (verdicts.includes(true)) return true
-          const everyFacetHidesRow = verdicts.every((v) => v === 'hidden')
-          return everyFacetHidesRow ? 'hidden' : false
+    quiet: (entry) => quietKinds.has(entry.kind),
+    work: (entry, entries) =>
+      !askingKinds.has(entry.kind) &&
+      workEntries.some(({ name, test }) => {
+        if (typeof test === 'string') return test === entry.kind
+        try {
+          return test(entry, entries)
+        } catch (error) {
+          report(name, error)
+          return false
         }
-      : undefined,
-    summary: matching.flatMap(({ name, version, compact }) =>
-      compact.summary ? [{ extension: name, version, component: compact.summary }] : [],
-    )[0],
+      }),
   }
 }

@@ -18,8 +18,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible.solid.tsx'
-import { imageSrc } from '../../../../lib/entries.shared.ts'
-import type { ShownImage } from '../../../../lib/entries.shared.ts'
 import { ZoomImage } from '../image-viewer.solid.tsx'
 import { AnsiOutput } from './ansi-output.solid.tsx'
 import { toolIcon } from './tool-icons.solid.tsx'
@@ -32,7 +30,7 @@ export function Tool(props: ComponentProps<typeof Collapsible> & { class?: strin
     <Collapsible
       {...rest}
       class={cn(
-        'group/tool not-prose w-full overflow-hidden rounded-md border border-border/80 bg-card/50 font-mono text-[12px]',
+        'group/tool not-prose w-full overflow-hidden rounded-md border border-border/80 bg-card/50 font-mono text-[0.75rem]',
         props.class,
       )}
       data-ui="tool"
@@ -177,7 +175,7 @@ function ToolTrigger(props: Omit<ToolHeaderProps, 'action'>) {
       <span class="min-w-0 flex-1 truncate text-muted-foreground">{props.title}</span>{' '}
       <Show when={props.meta}>
         {(meta) => (
-          <span class="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
+          <span class="flex shrink-0 items-center gap-2 text-[0.6875rem] text-muted-foreground tabular-nums">
             {meta()}
           </span>
         )}
@@ -257,11 +255,11 @@ export function ToolDiagnostics(
   )
 }
 
-type Image = ShownImage
+type Image = { data: string; mimeType: string }
 
 export function ToolImage(props: { image: Image; class?: string; alt?: string; name?: string }) {
   const alt = () => props.alt ?? 'Tool result image'
-  const src = () => imageSrc(props.image)
+  const src = () => `data:${props.image.mimeType};base64,${props.image.data}`
   return (
     <ZoomImage
       class={cn(
@@ -271,7 +269,7 @@ export function ToolImage(props: { image: Image; class?: string; alt?: string; n
       image={{ src: src(), name: props.name ?? alt() }}
       label={`Zoom ${alt()}`}
     >
-      <img alt={alt()} class="max-h-48 max-w-full object-contain" decoding="async" src={src()} />
+      <img alt={alt()} class="max-h-48 max-w-full object-contain" src={src()} />
     </ZoomImage>
   )
 }

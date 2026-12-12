@@ -19,12 +19,6 @@ export {
 } from './refs.ts'
 
 /**
- * A quiet mark another extension shows at the end of an agent definition's row in the Agents panel (`name` is the
- * definition's name), before its move menu. Provide it as `island(C)`.
- */
-export { AgentMark } from './points.web.ts'
-
-/**
  * Move agent definition `name` to model family `family`, as the Agents panel does: an overlay for a built-in, saved by
  * whoever is writing. Resolves to the file it wrote.
  */

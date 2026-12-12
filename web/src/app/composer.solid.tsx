@@ -10,7 +10,6 @@ import {
   api,
   column,
   ComposerPlaceholder,
-  ComposerPrefix,
   ComposerRedirect,
   composerRenderers,
   ConversationScope,
@@ -131,7 +130,7 @@ function Inbox(props: { items: readonly InboxItem[] }) {
   }
   return (
     <Show when={queued().length > 0}>
-      <div class="mb-2 font-mono text-[12px]">
+      <div class="mb-2 font-mono text-[0.75rem]">
         <div class="max-h-40 space-y-1 overflow-y-auto">
           <For each={queued()} keyed={(item) => item.id}>
             {(item) => {
@@ -174,7 +173,7 @@ function Inbox(props: { items: readonly InboxItem[] }) {
           </For>
         </div>
         <Show when={queued().some((item) => isUserPrompt(item, login()))}>
-          <div class="mt-0.5 flex justify-end text-[11px] text-muted-foreground/70 pointer-coarse:hidden">
+          <div class="mt-0.5 flex justify-end text-[0.6875rem] text-muted-foreground/70 pointer-coarse:hidden">
             <span>
               <Kbd>↑</Kbd> edit queued
             </span>
@@ -267,7 +266,6 @@ function ComposerEditor(props: { dock?: boolean }) {
   const draft = createMemo(() => getDraft(id()))
   const [placeholder, setPlaceholder] = createSignal<string>()
   const talk = useProvided(DictationShortcut, () => null)
-  const prefix = useProvided(ComposerPrefix, () => ({ conversation: id() }))
   const models = useModels()
   const viewport = useViewport()
   const idlePlaceholder = () => {
@@ -299,15 +297,9 @@ function ComposerEditor(props: { dock?: boolean }) {
         ? await withdrawQueuedSteer(api, conversationId, inbox(), login())
         : undefined
     const input = withdrawn ? mergedSteer(withdrawn, typed) : typed
-    const before = prefix()
-    const text = before ? `${before.text}\n\n${input.text}` : input.text
     events.emit('ultimate:sent', { conversationId })
     try {
-      const result = await writingAs(who, () =>
-        api.submit(text, mode, conversationId, input.images),
-      )
-      if (before) writingAs(who, before.sent)
-      return result
+      return await writingAs(who, () => api.submit(input.text, mode, conversationId, input.images))
     } catch (failure) {
       if (withdrawn) {
         const kept = current.get().revision === typedAt ? storedText(current) : current.get().text
@@ -358,7 +350,7 @@ function ComposerEditor(props: { dock?: boolean }) {
     >
       <Show when={!props.dock}>
         <div
-          class="relative flex min-w-0 items-center gap-2 pb-1.5 font-mono text-[11px] empty:hidden"
+          class="relative flex min-w-0 items-center gap-2 pb-1.5 font-mono text-[0.6875rem] empty:hidden"
           data-ui="composer-top"
         >
           <Slot fallback={failed} name="composer.top" />
@@ -422,7 +414,7 @@ function ComposerEditor(props: { dock?: boolean }) {
         when={foldStatus()}
         keyed
         fallback={
-          <div class="flex items-center gap-3 overflow-hidden pt-1.5 font-mono text-[11px] whitespace-nowrap text-muted-foreground empty:hidden">
+          <div class="flex items-center gap-3 overflow-hidden pt-1.5 font-mono text-[0.6875rem] whitespace-nowrap text-muted-foreground empty:hidden">
             {status()}
           </div>
         }

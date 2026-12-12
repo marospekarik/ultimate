@@ -1,7 +1,7 @@
-/** Voice input in the browser: whether a transcriber (a local `dictation.command`, a ChatGPT login or an OpenAI API key) is set up, and the transcription actions. Browser-safe. */
+/** Voice input in the browser: whether a transcriber (a local `dictation.command` or an OpenAI API key) is set up, and the transcription actions. Browser-safe. */
 import { actionRef } from '../../shared/extension-api.ts'
 
-/** Whether voice input works: `available` with a ChatGPT login or an OpenAI API key, else `reason` says what to do. */
+/** Whether voice input works: `available` with an OpenAI API key, else `reason` says what to do. */
 export type VoiceStatus = { available: true } | { available: false; reason: string }
 
 /**
@@ -25,7 +25,7 @@ export const SetSettingsAction = actionRef<
   DictationSettings
 >('dictation', 'setSettings')
 
-/** No arguments → whether a local command, a ChatGPT login or an OpenAI API key can transcribe. */
+/** No arguments → whether a local command or an OpenAI API key can transcribe. */
 export const StatusAction = actionRef<null, VoiceStatus>('dictation', 'status')
 /** `{ audio: base64, mimeType }` → the transcribed text. Fails with a message the composer shows as is. */
 export const TranscribeAction = actionRef<{ audio: string; mimeType: string }, { text: string }>(

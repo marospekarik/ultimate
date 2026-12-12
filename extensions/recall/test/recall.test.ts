@@ -61,7 +61,7 @@ async function launch(probabilities: Record<string, number>, percent = 40, pause
     answers: { memory: { type: 'choice', choice: 'night-watch', confidence: 0.6, probabilities } },
     usage: { inputTokens: 0 },
   }))
-  const lineage = { memoriesOf: async () => ({ root: 1, memories }) } as unknown as LineageService
+  const lineage = { memories: async () => memories } as unknown as LineageService
   const registry = createRegistry()
   let harness: Harness
   registry.install(
@@ -95,7 +95,18 @@ async function launch(probabilities: Record<string, number>, percent = 40, pause
     expect((await submitted.wait(context)).status).toBe('done')
   }
   const entries = async () => (await root.context(context)).entries
-  return { run, ask, requests, entries, state: () => harness.snapshot(Recall, root.id, context) }
+  const seedPending = () =>
+    harness.commit(async (tx) => {
+      ;(await tx.doc(Recall, root.id)).pending = 1
+    }, context)
+  return {
+    run,
+    ask,
+    requests,
+    entries,
+    seedPending,
+    state: () => harness.snapshot(Recall, root.id, context),
+  }
 }
 
 const contentOf = (message: ModelContext['messages'][number]) =>
@@ -119,7 +130,6 @@ it('recalls a memory after the input, already in the first request and at the sa
   const input = entries.find((entry) => entry.kind === 'pi.user')!
   expect(entries.find((entry) => entry.kind === 'recall.memories')?.data).toEqual({
     input: input.id,
-    root: 1,
     memories: [{ slug: 'night-watch', line: memories['night-watch'].line, confidence: 0.84 }],
   })
   expect(await f.state()).toEqual({ last: input.id })
@@ -127,6 +137,7 @@ it('recalls a memory after the input, already in the first request and at the sa
 
 it('recalls nothing and asks nothing while a billing or auth error paused classification', async () => {
   const f = await launch({ 'night-watch': 0.84 }, 40, true)
+  await f.seedPending()
   await f.run("I'm going to sleep now")
   expect(f.ask).not.toHaveBeenCalled()
   const entries = await f.entries()

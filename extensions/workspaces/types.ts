@@ -19,7 +19,6 @@ type LastOutputLine = string
 type TargetTipBeforeLanding = string
 type PushedRemoteBranch = string
 type OutputTail = string
-type LoadAtFailure = string
 type StaleReferenceWarning = string
 type UnixMilliseconds = number
 
@@ -31,31 +30,24 @@ export type QueueEntry = {
   tip: string
   at: SubmitTimeEntryId
   divergence: string
-  state: 'queued' | 'landing' | 'pr'
+  state: 'queued' | 'landing'
   subject?: SubmitTimeSubject
   step?: string
   steps: LanderStep[]
   landed?: Landed
-  pr?: PullRequest
-  carried?: CarriedPullRequest
 }
-type ChapterOfTheBranch = string
-type OutcomeRecipient = ConversationId
-export type CarriedPullRequest = { chapter: ChapterOfTheBranch; to: OutcomeRecipient }
-export type PullRequest = { number: number; url: string; head: string }
 export type Landed = {
   sha: string
   base: TargetTipBeforeLanding
   commits: string[]
   paths: string[]
-  flaky: string[]
   refs?: StaleReferenceWarning[]
   weight?: Weight
 }
 export type Weight = { added: number; removed: number; tokens: number }
 export type LanderCheck = {
   command: CheckCommand
-  result: 'passed' | 'failed' | 'flaky'
+  result: 'passed' | 'failed'
   summary?: LastOutputLine
 }
 export type LanderStep = {
@@ -65,23 +57,20 @@ export type LanderStep = {
   check?: LanderCheck
 }
 export type LanderOutcome = {
-  outcome: 'landed' | 'failed' | 'pr'
+  outcome: 'landed' | 'failed'
   divergence?: string
   sha?: string
   base?: TargetTipBeforeLanding
   commits?: string[]
   paths?: string[]
-  flaky?: string[]
   refs?: StaleReferenceWarning[]
   weight?: Weight
-  pr?: PullRequest
   pushed?: PushedRemoteBranch
   needsRestart?: boolean
   restartsItself?: boolean
   reason?: string
   output?: OutputTail
   hint?: string
-  load?: LoadAtFailure
 }
 export type LanderEntry = {
   submission: string
