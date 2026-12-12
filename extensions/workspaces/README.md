@@ -117,7 +117,7 @@ For each submission it:
    watchdog kills the process group after 2 minutes without output or 10 minutes in total (or the check's own `timeout`,
    which also caps the silence limit), naming the limit, the failed test lines seen so far and the output tail. Time
    spent queued behind another whole test run does not count toward the total: from a line starting with `Waiting for
-the whole test run` (`test/whole-suite-lock.ts` prints one at once and every 30 s while it waits) until the next
+   the whole test run` (`test/whole-suite-lock.ts` prints one at once and every 30 s while it waits) until the next
    other line, `Took the whole test run lock.` once it has it. A passed check records its last output line as `summary`
    and writes the pass back to `workspaces.check-cache` once the checkout is verified clean and unchanged; a failed run
    keeps its output tail in the log.

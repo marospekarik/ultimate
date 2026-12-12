@@ -1,9 +1,9 @@
-import { parseConversationId } from "../../lib/ids.shared.ts";
-import type { ConversationId, Cursor, Tx } from "@earendil-works/pi-durable";
-import { createHash } from "node:crypto";
-import { lstat, mkdir, readdir, realpath, rm } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
-import type { Context } from "@earendil-works/chord/context";
+import { parseConversationId } from '../../lib/ids.shared.ts'
+import type { ConversationId, Cursor, Tx } from '@earendil-works/pi-durable'
+import { createHash } from 'node:crypto'
+import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises'
+import { isAbsolute, join, relative, sep } from 'node:path'
+import type { Context } from '@earendil-works/chord/context'
 import {
   configure,
   defineDoc,
@@ -11,22 +11,16 @@ import {
   InboxDoc,
   LiveDoc,
   ROOT_CONVERSATION_ID,
-} from "@earendil-works/pi-durable";
-import { exec } from "../../lib/exec.ts";
-import { contains, git, isolatable } from "../../lib/git.ts";
-import {
-  ignoring,
-  isExitCode,
-  meansNone,
-  overshadowed,
-  settled,
-} from "../../lib/errors.shared.ts";
-import { needsRestart as restartNeeded } from "../../lib/layers.ts";
-import type { ExtensionHost } from "../../server/extensions.ts";
-import { ConversationsApi } from "../conversations/api.ts";
-import { Branches } from "./api.ts";
-import { StillOpenEntry, WorkspacesDoc } from "./refs.ts";
-import { setup } from "./setup.ts";
+} from '@earendil-works/pi-durable'
+import { exec } from '../../lib/exec.ts'
+import { contains, git, isolatable } from '../../lib/git.ts'
+import { ignoring, isExitCode, meansNone, overshadowed, settled } from '../../lib/errors.shared.ts'
+import { needsRestart as restartNeeded } from '../../lib/layers.ts'
+import type { ExtensionHost } from '../../server/extensions.ts'
+import { ConversationsApi } from '../conversations/api.ts'
+import { Branches } from './api.ts'
+import { StillOpenEntry, WorkspacesDoc } from './refs.ts'
+import { setup } from './setup.ts'
 import {
   addCheckout,
   clearCheckout,
@@ -35,7 +29,7 @@ import {
   removeCheckout as removeCheckoutWithoutForce,
   treeName,
   treePath,
-} from "./tree.ts";
+} from './tree.ts'
 import {
   createLander,
   hasPendingLanderReport,
@@ -43,7 +37,7 @@ import {
   landerPath,
   landerSettings,
   log,
-} from "./lander.ts";
+} from './lander.ts'
 import type {
   LandResult,
   SubmitResult,
@@ -51,17 +45,17 @@ import type {
   WorkspaceDisk,
   WorkspaceInfo,
   WorkspaceStats,
-} from "./types.ts";
-import type { KeptWork } from "../conversations/types.ts";
-import { checkpointEvery } from "../../shared/checkpoint.ts";
+} from './types.ts'
+import type { KeptWork } from '../conversations/types.ts'
+import { checkpointEvery } from '../../shared/checkpoint.ts'
 
 export const Workspaces = defineDoc<WorkspaceIndex>({
   kind: WorkspacesDoc.kind,
   checkpointWhen: checkpointEvery(100),
   version: 4,
-  scope: "conversation",
-  history: "latest",
-  fork: "initial",
+  scope: 'conversation',
+  history: 'latest',
+  fork: 'initial',
   initial: () => ({
     items: {},
     queue: [],
@@ -69,111 +63,94 @@ export const Workspaces = defineDoc<WorkspaceIndex>({
     landerConversations: {},
     results: {},
   }),
-});
+})
 export async function landingPending(tx: Tx, id: ConversationId) {
-  const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID);
+  const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
   return (
     index.queue.some((item) => item.conversationId === id) ||
     (await hasPendingLanderReport(tx, index, id))
-  );
+  )
 }
 
-const tasksStartedByThisModule = new Set<number>();
+const tasksStartedByThisModule = new Set<number>()
 async function landerIdle(tx: Tx, index: WorkspaceIndex, source: string) {
-  const running = index.landers[source];
-  const live = running === undefined ? undefined : await tx.task(running);
-  return (
-    !live ||
-    live.state.status === "terminal" ||
-    live.state.status === "completing"
-  );
+  const running = index.landers[source]
+  const live = running === undefined ? undefined : await tx.task(running)
+  return !live || live.state.status === 'terminal' || live.state.status === 'completing'
 }
 type Host = Pick<
   ExtensionHost,
-  | "harness"
-  | "home"
-  | "ultimateRoot"
-  | "projectRoot"
-  | "projectSettings"
-  | "userHome"
-  | "need"
-  | "want"
-  | "resource"
-  | "extensions"
-  | "metadata"
-  | "doc"
-  | "notice"
-  | "emit"
->;
+  | 'harness'
+  | 'home'
+  | 'ultimateRoot'
+  | 'projectRoot'
+  | 'projectSettings'
+  | 'userHome'
+  | 'need'
+  | 'want'
+  | 'resource'
+  | 'extensions'
+  | 'metadata'
+  | 'doc'
+  | 'notice'
+  | 'emit'
+>
 async function changes(
   id: ConversationId,
-  workspace: WorkspaceIndex["items"][string],
+  workspace: WorkspaceIndex['items'][string],
 ): Promise<KeptWork> {
   return {
     id,
-    uncommitted: (await git(workspace.path, "status", "--porcelain"))
-      .split("\n")
-      .filter(Boolean).length,
+    uncommitted: (await git(workspace.path, 'status', '--porcelain')).split('\n').filter(Boolean)
+      .length,
     unlanded: Number(
       await git(
         workspace.path,
-        "rev-list",
-        "--count",
+        'rev-list',
+        '--count',
         `${workspace.target}..${workspace.branch}`,
         `${workspace.target}..HEAD`,
       ),
     ),
-  };
+  }
 }
 async function onDisk(path: string) {
   return lstat(path).then(
     () => true,
     (error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-      return false;
+      if (error.code !== 'ENOENT') throw error
+      return false
     },
-  );
+  )
 }
 const currentBranch = (cwd: string) =>
-  git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").catch(
-    ignoring(isExitCode(1)),
-  );
+  git(cwd, 'symbolic-ref', '--quiet', '--short', 'HEAD').catch(ignoring(isExitCode(1)))
 async function workLostWithCheckout(
-  workspace: Pick<
-    WorkspaceIndex["items"][string],
-    "path" | "branch" | "target"
-  >,
-): Promise<Omit<KeptWork, "id">> {
-  const branch = (await git(
-    workspace.path,
-    "branch",
-    "--list",
-    workspace.branch,
-  ))
+  workspace: Pick<WorkspaceIndex['items'][string], 'path' | 'branch' | 'target'>,
+): Promise<Omit<KeptWork, 'id'>> {
+  const branch = (await git(workspace.path, 'branch', '--list', workspace.branch))
     ? [workspace.branch]
-    : [];
+    : []
   return {
-    uncommitted: (await git(workspace.path, "status", "--porcelain"))
-      .split("\n")
-      .filter(Boolean).length,
+    uncommitted: (await git(workspace.path, 'status', '--porcelain')).split('\n').filter(Boolean)
+      .length,
     unlanded: Number(
       await git(
         workspace.path,
-        "rev-list",
-        "--count",
-        "HEAD",
-        "--not",
+        'rev-list',
+        '--count',
+        'HEAD',
+        '--not',
         workspace.target,
         ...branch,
       ),
     ),
-  };
+  }
 }
-const failure = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+const failure = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const workHeldByRegisteredCheckout = (
   id: ConversationId,
-  workspace: WorkspaceIndex["items"][string],
+  workspace: WorkspaceIndex['items'][string],
   registered: boolean,
 ): Promise<KeptWork> =>
   registered
@@ -186,295 +163,231 @@ const workHeldByRegisteredCheckout = (
           reason: failure(error),
         }),
       )
-    : Promise.resolve({ id, uncommitted: 0, unlanded: 0 });
-async function listedBySource(workspace: WorkspaceIndex["items"][string]) {
-  return (await listWorktrees(workspace.source)).some(
-    (tree) => tree.path === workspace.path,
-  );
+    : Promise.resolve({ id, uncommitted: 0, unlanded: 0 })
+async function listedBySource(workspace: WorkspaceIndex['items'][string]) {
+  return (await listWorktrees(workspace.source)).some((tree) => tree.path === workspace.path)
 }
-async function onlyIgnored(workspace: WorkspaceIndex["items"][string]) {
-  const entries = await readdir(workspace.path, { withFileTypes: true });
-  if (!entries.length) return true;
-  const paths = entries.map((entry) =>
-    entry.isDirectory() ? `${entry.name}/` : entry.name,
-  );
-  const ignored = await git(
-    workspace.source,
-    "check-ignore",
-    "--no-index",
-    "--",
-    ...paths,
-  ).catch(ignoring(isExitCode(1)));
-  const matched = new Set(ignored?.split("\n"));
-  return paths.every((path) => matched.has(path));
+async function onlyIgnored(workspace: WorkspaceIndex['items'][string]) {
+  const entries = await readdir(workspace.path, { withFileTypes: true })
+  if (!entries.length) return true
+  const paths = entries.map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
+  const ignored = await git(workspace.source, 'check-ignore', '--no-index', '--', ...paths).catch(
+    ignoring(isExitCode(1)),
+  )
+  const matched = new Set(ignored?.split('\n'))
+  return paths.every((path) => matched.has(path))
 }
 async function registeredCheckout(
-  workspace: WorkspaceIndex["items"][string],
+  workspace: WorkspaceIndex['items'][string],
 ): Promise<{ registered: boolean; error?: string }> {
-  if (!(await onDisk(workspace.path))) return { registered: false };
+  if (!(await onDisk(workspace.path))) return { registered: false }
   try {
     return {
       registered: (await listWorktrees(workspace.path)).some(
         (tree) => tree.path === workspace.path,
       ),
-    };
+    }
   } catch (error) {
-    const { stderr } = error as Error & { stderr?: string };
-    return { registered: false, error: stderr?.trim() || failure(error) };
+    const { stderr } = error as Error & { stderr?: string }
+    return { registered: false, error: stderr?.trim() || failure(error) }
   }
 }
 export function workspaces(host: Host) {
   const sourceWriteQueues = host.resource(
-    "workspaces.land",
+    'workspaces.land',
     () => new Map<string, Promise<unknown>>(),
-  );
-  async function serializeSourceWrites<T>(
-    source: string,
-    operation: () => Promise<T>,
-  ): Promise<T> {
-    const queued = settled(
-      sourceWriteQueues.get(source) ?? Promise.resolve(),
-    ).then(operation);
-    sourceWriteQueues.set(source, queued);
+  )
+  async function serializeSourceWrites<T>(source: string, operation: () => Promise<T>): Promise<T> {
+    const queued = settled(sourceWriteQueues.get(source) ?? Promise.resolve()).then(operation)
+    sourceWriteQueues.set(source, queued)
     try {
-      return await queued;
+      return await queued
     } finally {
-      if (sourceWriteQueues.get(source) === queued)
-        sourceWriteQueues.delete(source);
+      if (sourceWriteQueues.get(source) === queued) sourceWriteQueues.delete(source)
     }
   }
   const disk = host.resource(
-    "workspaces.disk",
+    'workspaces.disk',
     (): { last?: WorkspaceDisk; running?: Promise<WorkspaceDisk> } => ({}),
-  );
+  )
   const working = async (tx: Tx, id: ConversationId) =>
-    (await host.want(Branches)?.working(tx, id)) ?? false;
+    (await host.want(Branches)?.working(tx, id)) ?? false
   const Lander = createLander(host, Workspaces, serializeSourceWrites, {
     starter: async (id, context) => host.want(Branches)?.starter(id, context),
     working,
     conclude: async (tx, id) =>
-      void (await host.need(ConversationsApi).concludeIn(tx, [id], "landing")),
+      void (await host.need(ConversationsApi).concludeIn(tx, [id], 'landing')),
     ownerIn: (tx, id) => host.need(ConversationsApi).ownerIn(tx, id),
     release: (id, context) => release([id], context),
-  });
+  })
   async function settleLanded(
     id: ConversationId,
     context: Context,
     current: (tx: Tx) => Promise<boolean>,
   ) {
-    if (!(await get(id, context))?.landedOpen) return;
-    const starter = await host.want(Branches)?.starter(id, context);
+    if (!(await get(id, context))?.landedOpen) return
+    const starter = await host.want(Branches)?.starter(id, context)
     const to =
       starter === undefined || starter === id
         ? undefined
-        : await host.harness().conversation(starter, context);
+        : await host.harness().conversation(starter, context)
     const concluded = await host.harness().commit(async (tx) => {
-      const open = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[
-        String(id)
-      ]?.landedOpen;
-      if (!open) return false;
+      const open = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)]?.landedOpen
+      if (!open) return false
       if ((await host.need(ConversationsApi).concludedIn(tx)).has(id)) {
-        delete (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[
-          String(id)
-        ].landedOpen;
-        return true;
+        delete (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)].landedOpen
+        return true
       }
-      if (!(await current(tx))) return false;
-      if (
-        (await tx.doc(LiveDoc, id)).run ||
-        (await tx.doc(InboxDoc, id)).items.length
-      )
-        return false;
+      if (!(await current(tx))) return false
+      if ((await tx.doc(LiveDoc, id)).run || (await tx.doc(InboxDoc, id)).items.length) return false
       if (await working(tx, id)) {
-        if (open.escalated || !to) return false;
+        if (open.escalated || !to) return false
         await to.admit(tx, {
-          type: "input",
+          type: 'input',
           requestId: `landed-open:${open.submission}`,
-          whenBusy: "followUp",
+          whenBusy: 'followUp',
           entry: {
             kind: StillOpenEntry.kind,
             data: { id, submission: open.submission },
           },
           content: `Landed branch #${id} is still open: its submission ${open.submission} landed, and its run ended with work still under way (a subagent, a reply it waits for or a background command). It concludes itself if a later run ends with nothing under way; conclude it now if that work no longer matters.`,
-        });
-        open.escalated = true;
-        return false;
+        })
+        open.escalated = true
+        return false
       }
-      delete (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)]
-        .landedOpen;
+      delete (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)].landedOpen
       try {
-        await host.need(ConversationsApi).concludeIn(tx, [id], id);
-        return true;
+        await host.need(ConversationsApi).concludeIn(tx, [id], id)
+        return true
       } catch (error) {
-        host.notice(`Not concluding landed #${id}: ${String(error)}`);
-        return false;
+        host.notice(`Not concluding landed #${id}: ${String(error)}`)
+        return false
       }
-    }, context);
-    if (concluded) await release([id], context);
+    }, context)
+    if (concluded) await release([id], context)
   }
-  type IdleReadBeforeWrites = string;
-  const startIdleLander = async (
-    tx: Tx,
-    index: WorkspaceIndex,
-    source: IdleReadBeforeWrites,
-  ) => {
+  type IdleReadBeforeWrites = string
+  const startIdleLander = async (tx: Tx, index: WorkspaceIndex, source: IdleReadBeforeWrites) => {
     index.landers[source] = await tx.createTask(
       Lander,
       { source },
       {
         conversationId: index.landerConversations[source],
-        ownership: { kind: "conversation" },
+        ownership: { kind: 'conversation' },
       },
-    );
-    tasksStartedByThisModule.add(index.landers[source]);
-  };
+    )
+    tasksStartedByThisModule.add(index.landers[source])
+  }
   async function ensureLanderBeforeWrites(
     tx: Tx,
     index: WorkspaceIndex,
     source: string,
     pathResolvedBeforeTransaction: string,
   ) {
-    const known = index.landerConversations[source];
+    const known = index.landerConversations[source]
     if (known !== undefined && (await tx.conversation(known))) {
-      (await tx.doc(host.metadata, known)).title = "@lander";
-      await host.need(ConversationsApi).setStanding(tx, known, true);
-      return known;
+      ;(await tx.doc(host.metadata, known)).title = '@lander'
+      await host.need(ConversationsApi).setStanding(tx, known, true)
+      return known
     }
-    const lander = (
-      await tx.createConversation({ ownership: { kind: "ownerless" } })
-    ).id;
-    await configure(tx, lander, { cwd: pathResolvedBeforeTransaction });
+    const lander = (await tx.createConversation({ ownership: { kind: 'ownerless' } })).id
+    await configure(tx, lander, { cwd: pathResolvedBeforeTransaction })
     Object.assign(await tx.doc(host.metadata, lander), {
-      title: "@lander",
-      label: "lander",
-    });
-    await host.need(ConversationsApi).setStanding(tx, lander, true);
-    index.landerConversations[source] = lander;
-    return lander;
+      title: '@lander',
+      label: 'lander',
+    })
+    await host.need(ConversationsApi).setStanding(tx, lander, true)
+    index.landerConversations[source] = lander
+    return lander
   }
   async function standLander(context: Context) {
-    const checkout = await isolatable(host.projectRoot);
-    const source = "source" in checkout ? checkout.source : undefined;
+    const checkout = await isolatable(host.projectRoot)
+    const source = 'source' in checkout ? checkout.source : undefined
     const path =
       source &&
-      (await landerCheckout(
-        host.home,
-        source,
-        await host.projectSettings(),
-        serializeSourceWrites,
-      ));
+      (await landerCheckout(host.home, source, await host.projectSettings(), serializeSourceWrites))
     await host.harness().commit(async (tx) => {
-      const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID);
-      const conversations = host.need(ConversationsApi);
-      const landers: ConversationId[] = [];
+      const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+      const conversations = host.need(ConversationsApi)
+      const landers: ConversationId[] = []
       for (const id of Object.values(index.landerConversations))
-        if (await tx.conversation(id)) landers.push(id);
+        if (await tx.conversation(id)) landers.push(id)
       if (source && path) {
-        const own = await ensureLanderBeforeWrites(tx, index, source, path);
-        if (!landers.includes(own)) landers.push(own);
+        const own = await ensureLanderBeforeWrites(tx, index, source, path)
+        if (!landers.includes(own)) landers.push(own)
       }
       for (const id of landers) {
-        await conversations.setStanding(tx, id, true);
-        await conversations.setAutomaticSummaries(tx, id, false);
+        await conversations.setStanding(tx, id, true)
+        await conversations.setAutomaticSummaries(tx, id, false)
       }
-    }, context);
+    }, context)
   }
   async function resume(context: Context) {
     const restarted = await host.harness().commit(async (tx) => {
-      const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID);
-      const sources = [
-        ...new Set(index.queue.map((item) => item.source)),
-      ].filter((source) => index.landerConversations[source] !== undefined);
-      const stopped: string[] = [];
-      for (const source of sources)
-        if (await landerIdle(tx, index, source)) stopped.push(source);
+      const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+      const sources = [...new Set(index.queue.map((item) => item.source))].filter(
+        (source) => index.landerConversations[source] !== undefined,
+      )
+      const stopped: string[] = []
+      for (const source of sources) if (await landerIdle(tx, index, source)) stopped.push(source)
       for (const source of stopped) {
         for (const item of index.queue)
           if (item.source === source) {
-            item.state = "queued";
-            delete item.step;
+            item.state = 'queued'
+            delete item.step
           }
-        await startIdleLander(tx, index, source);
+        await startIdleLander(tx, index, source)
       }
-      return stopped.length;
-    }, context);
-    if (restarted) host.harness().resume();
+      return stopped.length
+    }, context)
+    if (restarted) host.harness().resume()
   }
   const get = async (id: ConversationId, context: Context) =>
-    (await host.harness().snapshot(Workspaces, ROOT_CONVERSATION_ID, context))
-      ?.items[String(id)];
+    (await host.harness().snapshot(Workspaces, ROOT_CONVERSATION_ID, context))?.items[String(id)]
   const Preparation = defineTask<
     { id: ConversationId; reset?: boolean; preserve?: boolean },
-    { phase: "prepare" },
+    { phase: 'prepare' },
     null
   >({
-    name: "workspaces.prepare",
+    name: 'workspaces.prepare',
     version: 1,
-    initial: () => ({ phase: "prepare" }),
+    initial: () => ({ phase: 'prepare' }),
     phases: {
       prepare: async (task, runtime, context) => {
-        const workspace = (await get(task.input.id, context))!;
-        let checkoutCreatedByPreparation = false;
+        const workspace = (await get(task.input.id, context))!
+        let checkoutCreatedByPreparation = false
         try {
           await serializeSourceWrites(workspace.source, async () => {
             const findRegistered = async () =>
-              (await listWorktrees(workspace.source)).find(
-                (tree) => tree.path === workspace.path,
-              );
-            let registered = await findRegistered();
-            const pathReservedBeforeCrash = await runtime.memo<boolean>(
-              "started",
-              context,
-            );
-            const settings = await host.projectSettings();
+              (await listWorktrees(workspace.source)).find((tree) => tree.path === workspace.path)
+            let registered = await findRegistered()
+            const pathReservedBeforeCrash = await runtime.memo<boolean>('started', context)
+            const settings = await host.projectSettings()
             const reservedAddInterrupted =
               pathReservedBeforeCrash &&
               hasAddCommand(settings) &&
-              (registered
-                ? registered.branch !== workspace.branch
-                : await onDisk(workspace.path));
+              (registered ? registered.branch !== workspace.branch : await onDisk(workspace.path))
             if (reservedAddInterrupted) {
-              await clearCheckout(workspace.source, workspace.path);
-              registered = await findRegistered();
+              await clearCheckout(workspace.source, workspace.path)
+              registered = await findRegistered()
             }
             if (registered) {
-              if (
-                !pathReservedBeforeCrash ||
-                registered.branch !== workspace.branch
-              )
-                throw new Error(
-                  `Workspace path already exists: ${workspace.path}`,
-                );
+              if (!pathReservedBeforeCrash || registered.branch !== workspace.branch)
+                throw new Error(`Workspace path already exists: ${workspace.path}`)
             } else {
               if (await onDisk(workspace.path))
-                throw new Error(
-                  `Workspace path already exists: ${workspace.path}`,
-                );
-              if (
-                await git(
-                  workspace.source,
-                  "branch",
-                  "--list",
-                  workspace.branch,
-                )
-              ) {
+                throw new Error(`Workspace path already exists: ${workspace.path}`)
+              if (await git(workspace.source, 'branch', '--list', workspace.branch)) {
                 if (
                   !task.input.reset &&
                   (!pathReservedBeforeCrash ||
-                    (await git(
-                      workspace.source,
-                      "rev-parse",
-                      workspace.branch,
-                    )) !== workspace.base)
+                    (await git(workspace.source, 'rev-parse', workspace.branch)) !== workspace.base)
                 )
-                  throw new Error(
-                    `Workspace branch already exists: ${workspace.branch}`,
-                  );
-                if (!task.input.reset)
-                  await git(workspace.source, "branch", "-D", workspace.branch);
+                  throw new Error(`Workspace branch already exists: ${workspace.branch}`)
+                if (!task.input.reset) await git(workspace.source, 'branch', '-D', workspace.branch)
               }
-              await runtime.memo("started", true, context);
-              checkoutCreatedByPreparation = true;
+              await runtime.memo('started', true, context)
+              checkoutCreatedByPreparation = true
               await addCheckout(
                 settings,
                 workspace.source,
@@ -482,38 +395,31 @@ export function workspaces(host: Host) {
                 treeName(workspace.branch),
                 task.input.preserve
                   ? [workspace.branch]
-                  : [
-                      task.input.reset ? "-B" : "-b",
-                      workspace.branch,
-                      workspace.base,
-                    ],
-              );
+                  : [task.input.reset ? '-B' : '-b', workspace.branch, workspace.base],
+              )
             }
-          });
-          checkoutCreatedByPreparation = true;
+          })
+          checkoutCreatedByPreparation = true
           await setup(
             workspace.source,
             workspace.path,
             await host.projectSettings(),
             runtime.signal,
-          );
+          )
           await runtime.commit(async (tx) => {
-            (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[
-              String(task.input.id)
-            ].state = "ready";
+            ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(task.input.id)].state =
+              'ready'
             return {
-              status: "terminal",
-              outcome: { status: "completed", result: null },
-            };
-          }, context);
+              status: 'terminal',
+              outcome: { status: 'completed', result: null },
+            }
+          }, context)
         } catch (error) {
-          if (runtime.signal.aborted) throw error;
+          if (runtime.signal.aborted) throw error
           await serializeSourceWrites(workspace.source, async () => {
             const registered = (await listWorktrees(workspace.source)).some(
-              (tree) =>
-                tree.path === workspace.path &&
-                tree.branch === workspace.branch,
-            );
+              (tree) => tree.path === workspace.path && tree.branch === workspace.branch,
+            )
             if (checkoutCreatedByPreparation) {
               if (registered)
                 await removeCheckoutWithoutForce(
@@ -521,188 +427,157 @@ export function workspaces(host: Host) {
                   workspace.source,
                   workspace.path,
                   treeName(workspace.branch),
-                ).catch(overshadowed);
+                ).catch(overshadowed)
               if (
                 !task.input.preserve &&
                 (await git(
                   workspace.source,
-                  "rev-parse",
-                  "--verify",
-                  "--quiet",
+                  'rev-parse',
+                  '--verify',
+                  '--quiet',
                   `refs/heads/${workspace.branch}`,
                 ).catch(ignoring(isExitCode(1)))) === workspace.base
               )
-                await git(
-                  workspace.source,
-                  "branch",
-                  "-D",
-                  workspace.branch,
-                ).catch(overshadowed);
+                await git(workspace.source, 'branch', '-D', workspace.branch).catch(overshadowed)
             }
-          });
+          })
           await runtime.commit(async (tx) => {
-            const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID))
-              .items[String(task.input.id)];
-            saved.state = "failed";
-            saved.error = (
-              error instanceof Error ? error.message : String(error)
-            ).slice(-4000);
+            const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[
+              String(task.input.id)
+            ]
+            saved.state = 'failed'
+            saved.error = (error instanceof Error ? error.message : String(error)).slice(-4000)
             return {
-              status: "terminal",
-              outcome: { status: "completed", result: null },
-            };
-          }, context);
+              status: 'terminal',
+              outcome: { status: 'completed', result: null },
+            }
+          }, context)
         }
       },
     },
     abort: (task, runtime, context) =>
       runtime.commit(async (tx) => {
-        const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[
-          String(task.input.id)
-        ];
-        saved.state = "failed";
-        saved.error = "Workspace preparation aborted";
-        return { status: "terminal", outcome: { status: "aborted" } };
+        const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(task.input.id)]
+        saved.state = 'failed'
+        saved.error = 'Workspace preparation aborted'
+        return { status: 'terminal', outcome: { status: 'aborted' } }
       }, context),
-  });
+  })
   async function busy(id: ConversationId, context: Context) {
     if ((await host.harness().snapshot(LiveDoc, id, context))?.run)
-      return "Conversation is running; wait or stop it before landing or removal";
+      return 'Conversation is running; wait or stop it before landing or removal'
     if ((await host.harness().snapshot(InboxDoc, id, context))?.items.length)
-      return "Conversation has queued input; wait or cancel it first";
-    return undefined;
+      return 'Conversation has queued input; wait or cancel it first'
+    return undefined
   }
   async function idle(id: ConversationId, context: Context) {
-    const reason = await busy(id, context);
-    if (reason) throw new Error(reason);
+    const reason = await busy(id, context)
+    if (reason) throw new Error(reason)
   }
   async function candidates(ids: ConversationId[], context: Context) {
-    const owned = new Set(ids);
-    const parents = new Map<number, number>();
+    const owned = new Set(ids)
+    const parents = new Map<number, number>()
     await host.harness().commit(async (tx) => {
-      const rows = [];
-      let cursor: Cursor | undefined;
+      const rows = []
+      let cursor: Cursor | undefined
       do {
-        const page = await tx.scanConversations({}, 256, cursor);
-        rows.push(...page.items);
-        for (const row of page.items)
-          if (row.owner) parents.set(row.id, row.owner.conversationId);
-        cursor = page.next;
-      } while (cursor !== undefined);
-      let size: number;
+        const page = await tx.scanConversations({}, 256, cursor)
+        rows.push(...page.items)
+        for (const row of page.items) if (row.owner) parents.set(row.id, row.owner.conversationId)
+        cursor = page.next
+      } while (cursor !== undefined)
+      let size: number
       do {
-        size = owned.size;
+        size = owned.size
         for (const row of rows)
-          if (row.owner && owned.has(row.owner.conversationId))
-            owned.add(row.id);
-      } while (size !== owned.size);
-    }, context);
+          if (row.owner && owned.has(row.owner.conversationId)) owned.add(row.id)
+      } while (size !== owned.size)
+    }, context)
     const depth = (id: number): number => {
-      let value = 0;
-      for (
-        let parent = parents.get(id);
-        parent !== undefined;
-        parent = parents.get(parent)
-      )
-        value++;
-      return value;
-    };
+      let value = 0
+      for (let parent = parents.get(id); parent !== undefined; parent = parents.get(parent)) value++
+      return value
+    }
     return {
       ids: [...owned].toSorted((a, b) => depth(b) - depth(a)),
       parents,
-    };
+    }
   }
   async function presentCheckout(id: ConversationId, context: Context) {
-    const workspace = await get(id, context);
-    if (!workspace || !["ready", "failed", "removed"].includes(workspace.state))
-      return undefined;
-    return (await onDisk(workspace.path)) ? workspace : undefined;
+    const workspace = await get(id, context)
+    if (!workspace || !['ready', 'failed', 'removed'].includes(workspace.state)) return undefined
+    return (await onDisk(workspace.path)) ? workspace : undefined
   }
   async function recordedCheckout(id: ConversationId, context: Context) {
-    const workspace = await presentCheckout(id, context);
-    if (!workspace) return undefined;
-    const registered = await listedBySource(workspace);
-    const potentiallyForeignFolder = !registered && workspace.state !== "ready";
-    if (potentiallyForeignFolder) return undefined;
-    return { workspace, registered };
+    const workspace = await presentCheckout(id, context)
+    if (!workspace) return undefined
+    const registered = await listedBySource(workspace)
+    const potentiallyForeignFolder = !registered && workspace.state !== 'ready'
+    if (potentiallyForeignFolder) return undefined
+    return { workspace, registered }
   }
-  async function progress(
-    ids: ConversationId[],
-    context: Context,
-  ): Promise<KeptWork[]> {
+  async function progress(ids: ConversationId[], context: Context): Promise<KeptWork[]> {
     const result = await Promise.all(
       ids.map(async (id) => {
-        const workspace = await get(id, context);
+        const workspace = await get(id, context)
         const readyWithoutGitSpawn =
-          workspace?.state === "ready" &&
-          (await onDisk(join(workspace.path, ".git")));
-        if (!readyWithoutGitSpawn) return undefined;
-        return changes(id, workspace).catch(meansNone);
+          workspace?.state === 'ready' && (await onDisk(join(workspace.path, '.git')))
+        if (!readyWithoutGitSpawn) return undefined
+        return changes(id, workspace).catch(meansNone)
       }),
-    );
-    return result.filter((item) => item !== undefined);
+    )
+    return result.filter((item) => item !== undefined)
   }
-  async function pending(
-    ids: ConversationId[],
-    context: Context,
-  ): Promise<KeptWork[]> {
-    const result: KeptWork[] = [];
+  async function pending(ids: ConversationId[], context: Context): Promise<KeptWork[]> {
+    const result: KeptWork[] = []
     for (const id of (await candidates(ids, context)).ids) {
-      const checkout = await recordedCheckout(id, context);
-      if (!checkout?.registered) continue;
-      const item = await changes(id, checkout.workspace);
-      if (item.uncommitted || item.unlanded) result.push(item);
+      const checkout = await recordedCheckout(id, context)
+      if (!checkout?.registered) continue
+      const item = await changes(id, checkout.workspace)
+      if (item.uncommitted || item.unlanded) result.push(item)
     }
-    return result;
+    return result
   }
   async function finishRemoval(
     id: ConversationId,
-    workspace: WorkspaceIndex["items"][string],
+    workspace: WorkspaceIndex['items'][string],
     context: Context,
   ) {
-    let item: KeptWork = { id, uncommitted: 0, unlanded: 0 };
+    let item: KeptWork = { id, uncommitted: 0, unlanded: 0 }
     try {
       if (await listedBySource(workspace)) {
-        item = { id, ...(await workLostWithCheckout(workspace)) };
+        item = { id, ...(await workLostWithCheckout(workspace)) }
         if (item.uncommitted || item.unlanded) {
           await host.harness().commit(async (tx) => {
-            (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[
-              String(id)
-            ].state = "ready";
-          }, context);
-          return item;
+            ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)].state = 'ready'
+          }, context)
+          return item
         }
         await removeCheckoutWithoutForce(
           await host.projectSettings(),
           workspace.source,
           workspace.path,
           treeName(workspace.branch),
-        );
+        )
       } else if (await onDisk(workspace.path)) {
         if (!(await onlyIgnored(workspace)))
-          throw new Error(
-            `Workspace path is not a registered checkout: ${workspace.path}`,
-          );
-        await rm(workspace.path, { recursive: true, force: true });
+          throw new Error(`Workspace path is not a registered checkout: ${workspace.path}`)
+        await rm(workspace.path, { recursive: true, force: true })
       }
-      if (await git(workspace.source, "branch", "--list", workspace.branch)) {
-        if (
-          await contains(workspace.source, workspace.branch, workspace.target)
-        )
-          await git(workspace.source, "branch", "-D", workspace.branch);
+      if (await git(workspace.source, 'branch', '--list', workspace.branch)) {
+        if (await contains(workspace.source, workspace.branch, workspace.target))
+          await git(workspace.source, 'branch', '-D', workspace.branch)
       }
-      return undefined;
+      return undefined
     } catch (error) {
-      const reason = failure(error);
-      const present = (await registeredCheckout(workspace)).registered;
+      const reason = failure(error)
+      const present = (await registeredCheckout(workspace)).registered
       await host.harness().commit(async (tx) => {
-        const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[
-          String(id)
-        ];
-        saved.state = present ? "ready" : "removed";
-        saved.error = reason;
-      }, context);
-      return { ...item, reason };
+        const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)]
+        saved.state = present ? 'ready' : 'removed'
+        saved.error = reason
+      }, context)
+      return { ...item, reason }
     }
   }
 
@@ -711,246 +586,198 @@ export function workspaces(host: Host) {
     context: Context,
     signal?: AbortSignal,
   ): Promise<KeptWork[]> {
-    const kept: KeptWork[] = [];
-    if (signal?.aborted) return kept;
-    const graph = await candidates(ids, context);
-    const retained = new Map<number, number>();
+    const kept: KeptWork[] = []
+    if (signal?.aborted) return kept
+    const graph = await candidates(ids, context)
+    const retained = new Map<number, number>()
     for (const id of graph.ids) {
-      if (signal?.aborted) break;
-      const record = await get(id, context);
-      if (!record) continue;
+      if (signal?.aborted) break
+      const record = await get(id, context)
+      if (!record) continue
       await serializeSourceWrites(record.source, async () => {
-        if (signal?.aborted) return;
-        const workspace = (await get(id, context))!;
-        if (workspace.state === "preparing") {
+        if (signal?.aborted) return
+        const workspace = (await get(id, context))!
+        if (workspace.state === 'preparing') {
           kept.push({
             id,
             uncommitted: 0,
             unlanded: 0,
-            busy: "Workspace is preparing",
-          });
-          return;
+            busy: 'Workspace is preparing',
+          })
+          return
         }
-        const checkout = await recordedCheckout(id, context);
-        const present = Boolean(checkout);
-        const registered = Boolean(checkout?.registered);
+        const checkout = await recordedCheckout(id, context)
+        const present = Boolean(checkout)
+        const registered = Boolean(checkout?.registered)
         const item: KeptWork = present
           ? await workHeldByRegisteredCheckout(id, workspace, registered)
-          : { id, uncommitted: 0, unlanded: 0 };
-        if (retained.has(id)) item.descendant = retained.get(id);
+          : { id, uncommitted: 0, unlanded: 0 }
+        if (retained.has(id)) item.descendant = retained.get(id)
         const reason = await host.harness().commit(async (tx) => {
-          const live = await tx.doc(LiveDoc, id);
-          const inbox = await tx.doc(InboxDoc, id);
-          const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID);
-          delete index.items[String(id)].landedOpen;
-          if (live.run)
-            return "Conversation is running; wait or stop it before removal";
-          if (inbox.items.length)
-            return "Conversation has queued input; wait or cancel it first";
-          const sources = new Set([workspace.path]);
-          let size: number;
+          const live = await tx.doc(LiveDoc, id)
+          const inbox = await tx.doc(InboxDoc, id)
+          const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+          delete index.items[String(id)].landedOpen
+          if (live.run) return 'Conversation is running; wait or stop it before removal'
+          if (inbox.items.length) return 'Conversation has queued input; wait or cancel it first'
+          const sources = new Set([workspace.path])
+          let size: number
           do {
-            size = sources.size;
+            size = sources.size
             for (const [child, descendant] of Object.entries(index.items)) {
-              if (!sources.has(descendant.source)) continue;
-              sources.add(descendant.path);
-              if (descendant.state !== "removed")
-                item.descendant = Number(child);
+              if (!sources.has(descendant.source)) continue
+              sources.add(descendant.path)
+              if (descendant.state !== 'removed') item.descendant = Number(child)
             }
-          } while (size !== sources.size);
-          if (
-            !item.uncommitted &&
-            !item.unlanded &&
-            !item.reason &&
-            !item.descendant
-          )
-            index.items[String(id)].state = "removed";
-          else if (registered && index.items[String(id)].state === "removed")
-            index.items[String(id)].state = "ready";
-          return undefined;
-        }, context);
-        if (reason) item.busy = reason;
-        if (
-          item.uncommitted ||
-          item.unlanded ||
-          item.reason ||
-          item.busy ||
-          item.descendant
-        ) {
-          kept.push(item);
-          return;
+          } while (size !== sources.size)
+          if (!item.uncommitted && !item.unlanded && !item.reason && !item.descendant)
+            index.items[String(id)].state = 'removed'
+          else if (registered && index.items[String(id)].state === 'removed')
+            index.items[String(id)].state = 'ready'
+          return undefined
+        }, context)
+        if (reason) item.busy = reason
+        if (item.uncommitted || item.unlanded || item.reason || item.busy || item.descendant) {
+          kept.push(item)
+          return
         }
-        if (!present && !(await onDisk(workspace.source))) return;
-        if (present && !registered)
-          await rm(workspace.path, { recursive: true, force: true });
-        const remaining = await finishRemoval(id, workspace, context);
-        if (remaining) kept.push(remaining);
-      });
+        if (!present && !(await onDisk(workspace.source))) return
+        if (present && !registered) await rm(workspace.path, { recursive: true, force: true })
+        const remaining = await finishRemoval(id, workspace, context)
+        if (remaining) kept.push(remaining)
+      })
       if (kept.some((item) => item.id === id))
         for (
           let parent = graph.parents.get(id);
           parent !== undefined;
           parent = graph.parents.get(parent)
         )
-          retained.set(parent, id);
+          retained.set(parent, id)
     }
-    return kept;
+    return kept
   }
   async function sweep(context: Context, signal?: AbortSignal) {
-    const directory = join(host.home, "worktrees");
-    const names = await readdir(directory).catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") return [];
-        throw error;
-      },
-    );
-    if (!names.length) return [];
-    const checkout = await isolatable(host.projectRoot);
-    if ("reason" in checkout) return [];
-    const { source, target } = checkout;
-    const index = await host
-      .harness()
-      .snapshot(Workspaces, ROOT_CONVERSATION_ID, context);
+    const directory = join(host.home, 'worktrees')
+    const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return []
+      throw error
+    })
+    if (!names.length) return []
+    const checkout = await isolatable(host.projectRoot)
+    if ('reason' in checkout) return []
+    const { source, target } = checkout
+    const index = await host.harness().snapshot(Workspaces, ROOT_CONVERSATION_ID, context)
     const recordedAndLanderPaths = new Set([
       ...Object.values(index?.items ?? {}).map((workspace) => workspace.path),
       ...(await Promise.all(
-        [
-          ...new Set([
-            source,
-            ...Object.keys(index?.landerConversations ?? {}),
-          ]),
-        ].map(async (lander) =>
-          landerPath(host.home, lander, await host.projectSettings()),
+        [...new Set([source, ...Object.keys(index?.landerConversations ?? {})])].map(
+          async (lander) => landerPath(host.home, lander, await host.projectSettings()),
         ),
       )),
-    ]);
-    const root = await realpath(directory);
-    const kept: string[] = [];
+    ])
+    const root = await realpath(directory)
+    const kept: string[] = []
     for (const name of names) {
-      if (signal?.aborted) break;
-      const path = join(root, name);
-      if (recordedAndLanderPaths.has(path)) continue;
+      if (signal?.aborted) break
+      const path = join(root, name)
+      if (recordedAndLanderPaths.has(path)) continue
       await serializeSourceWrites(source, async () => {
-        const record = (await listWorktrees(source)).find(
-          (tree) => tree.path === path,
-        );
-        if (!record) return;
-        const { branch } = record;
+        const record = (await listWorktrees(source)).find((tree) => tree.path === path)
+        if (!record) return
+        const { branch } = record
         const work = await workLostWithCheckout({
           path,
-          branch: branch ?? "",
+          branch: branch ?? '',
           target,
         }).catch((error: unknown) => ({
           uncommitted: 0,
           unlanded: 0,
           reason: failure(error),
-        }));
+        }))
         if (work.uncommitted || work.unlanded || work.reason) {
-          kept.push(path);
-          return;
+          kept.push(path)
+          return
         }
-        await git(source, "worktree", "remove", path);
+        await git(source, 'worktree', 'remove', path)
         if (branch && (await contains(source, branch, target)))
-          await git(source, "branch", "-D", branch);
-      });
+          await git(source, 'branch', '-D', branch)
+      })
     }
     if (kept.length)
-      host.notice(
-        `Kept ${kept.length} unrecorded worktrees with changes: ${kept.join(", ")}`,
-      );
-    return kept;
+      host.notice(`Kept ${kept.length} unrecorded worktrees with changes: ${kept.join(', ')}`)
+    return kept
   }
   async function refuseLanderBypass(source: string, target: string) {
-    const { checks, push } = await landerSettings(host);
-    if (!checks?.length && !push) return;
-    const project = await git(host.projectRoot, "rev-parse", "--show-toplevel");
-    if (source !== (await realpath(project))) return;
+    const { checks, push } = await landerSettings(host)
+    if (!checks?.length && !push) return
+    const project = await git(host.projectRoot, 'rev-parse', '--show-toplevel')
+    if (source !== (await realpath(project))) return
     throw new Error(
       `${target} in ${source} takes code only through its lander, which runs checks or pushes. Hand this child's commits to a branch: it merges them in its own workspace and finishes with \`workspace submit\`.`,
-    );
+    )
   }
-  async function land(
-    id: ConversationId,
-    context: Context,
-  ): Promise<LandResult> {
-    const record = await get(id, context);
-    if (!record) throw new Error("Conversation has no workspace");
+  async function land(id: ConversationId, context: Context): Promise<LandResult> {
+    const record = await get(id, context)
+    if (!record) throw new Error('Conversation has no workspace')
     return serializeSourceWrites(record.source, async () => {
-      const workspace = (await get(id, context))!;
-      const source = workspace.source;
-      await idle(id, context);
-      if (workspace.state !== "ready")
-        throw new Error(`Workspace is ${workspace.state}`);
-      const dirty = await git(workspace.path, "status", "--porcelain");
-      if (dirty) throw new Error(`Worktree is dirty:\n${dirty}`);
+      const workspace = (await get(id, context))!
+      const source = workspace.source
+      await idle(id, context)
+      if (workspace.state !== 'ready') throw new Error(`Workspace is ${workspace.state}`)
+      const dirty = await git(workspace.path, 'status', '--porcelain')
+      if (dirty) throw new Error(`Worktree is dirty:\n${dirty}`)
       if ((await currentBranch(source)) !== workspace.target)
-        throw new Error(
-          `Target branch changed; check out ${workspace.target} first`,
-        );
+        throw new Error(`Target branch changed; check out ${workspace.target} first`)
       if ((await currentBranch(workspace.path)) !== workspace.branch)
-        throw new Error("Workspace branch changed");
-      await refuseLanderBypass(source, workspace.target);
-      const tip = await git(workspace.path, "rev-parse", "HEAD");
-      const head = await git(source, "rev-parse", "HEAD");
-      const integrated = await contains(source, tip, head);
+        throw new Error('Workspace branch changed')
+      await refuseLanderBypass(source, workspace.target)
+      const tip = await git(workspace.path, 'rev-parse', 'HEAD')
+      const head = await git(source, 'rev-parse', 'HEAD')
+      const integrated = await contains(source, tip, head)
       let result: LandResult = {
-        text: "Nothing to land.",
+        text: 'Nothing to land.',
         landed: tip,
         commits: [],
         paths: [],
         files: [],
-      };
+      }
       if (!integrated) {
         if (!(await contains(source, head, tip)))
           throw new Error(
             `Target moved or diverged; update the workspace onto ${workspace.target} and verify again`,
-          );
-        const commits = (
-          await git(workspace.path, "log", "--oneline", `${head}..${tip}`)
-        )
-          .split("\n")
-          .filter(Boolean);
-        const files = (
-          await git(
-            workspace.path,
-            "diff",
-            "--numstat",
-            "--no-renames",
-            head,
-            tip,
           )
-        )
-          .split("\n")
+        const commits = (await git(workspace.path, 'log', '--oneline', `${head}..${tip}`))
+          .split('\n')
+          .filter(Boolean)
+        const files = (await git(workspace.path, 'diff', '--numstat', '--no-renames', head, tip))
+          .split('\n')
           .filter(Boolean)
           .map((line) => {
-            const [addedOrBinaryDash, removedOrBinaryDash, path] =
-              line.split("\t");
+            const [addedOrBinaryDash, removedOrBinaryDash, path] = line.split('\t')
             return {
               path,
               added: Number(addedOrBinaryDash) || 0,
               removed: Number(removedOrBinaryDash) || 0,
-            };
-          });
+            }
+          })
         const needsRestart =
           (await realpath(source)) === (await realpath(host.ultimateRoot)) &&
-          restartNeeded(files.map((file) => file.path));
-        await git(source, "merge", "--ff-only", tip);
+          restartNeeded(files.map((file) => file.path))
+        await git(source, 'merge', '--ff-only', tip)
         result = {
-          text: `Landed commits:\n${commits.join("\n")}\nChanged files:\n${files.map((file) => `${file.path} +${file.added} -${file.removed}`).join("\n")}${needsRestart ? "\nNeeds restart." : ""}`,
+          text: `Landed commits:\n${commits.join('\n')}\nChanged files:\n${files.map((file) => `${file.path} +${file.added} -${file.removed}`).join('\n')}${needsRestart ? '\nNeeds restart.' : ''}`,
           landed: tip,
           commits,
           paths: files.map((file) => file.path),
           files,
           ...(needsRestart ? { needsRestart: true } : {}),
-        };
+        }
       }
       await host.harness().commit(async (tx) => {
-        (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[
-          String(id)
-        ].landed = tip;
-      }, context);
-      return result;
-    });
+        ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)].landed = tip
+      }, context)
+      return result
+    })
   }
   async function submit(
     id: ConversationId,
@@ -960,44 +787,32 @@ export function workspaces(host: Host) {
     if (!divergence?.trim())
       throw new Error(
         "Submitting requires divergence: describe changes from the original request, or say 'None'.",
-      );
-    divergence = divergence.trim();
-    const workspace = await get(id, context);
-    if (!workspace) throw new Error("Conversation has no workspace");
-    if (workspace.state !== "ready")
-      throw new Error(`Workspace is ${workspace.state}`);
-    const dirty = await git(workspace.path, "status", "--porcelain");
-    if (dirty) throw new Error(`Worktree is dirty:\n${dirty}`);
+      )
+    divergence = divergence.trim()
+    const workspace = await get(id, context)
+    if (!workspace) throw new Error('Conversation has no workspace')
+    if (workspace.state !== 'ready') throw new Error(`Workspace is ${workspace.state}`)
+    const dirty = await git(workspace.path, 'status', '--porcelain')
+    if (dirty) throw new Error(`Worktree is dirty:\n${dirty}`)
     if ((await currentBranch(workspace.path)) !== workspace.branch)
-      throw new Error("Workspace branch changed");
-    const tip = await git(workspace.path, "rev-parse", "HEAD");
-    const path = await landerPath(
-      host.home,
-      workspace.source,
-      await host.projectSettings(),
-    );
-    const subject = await host.need(ConversationsApi).subject(id, context);
+      throw new Error('Workspace branch changed')
+    const tip = await git(workspace.path, 'rev-parse', 'HEAD')
+    const path = await landerPath(host.home, workspace.source, await host.projectSettings())
+    const subject = await host.need(ConversationsApi).subject(id, context)
     const result = await host.harness().commit(async (tx) => {
-      const row = await tx.conversation(id);
+      const row = await tx.conversation(id)
       if (!row || row.owner)
-        throw new Error(
-          "Only a top-level main conversation submits its own workspace",
-        );
-      const at = (await tx.scanEntries({ conversationId: id }, 1)).items[0]?.id;
+        throw new Error('Only a top-level main conversation submits its own workspace')
+      const at = (await tx.scanEntries({ conversationId: id }, 1)).items[0]?.id
       if (at === undefined)
-        throw new Error(
-          "Submitting requires a conversation entry for its breadcrumb",
-        );
-      const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID);
-      const { source, target } = index.items[String(id)];
-      const idleReadBeforeWrites = await landerIdle(tx, index, source);
-      const lander = await ensureLanderBeforeWrites(tx, index, source, path);
+        throw new Error('Submitting requires a conversation entry for its breadcrumb')
+      const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+      const { source, target } = index.items[String(id)]
+      const idleReadBeforeWrites = await landerIdle(tx, index, source)
+      const lander = await ensureLanderBeforeWrites(tx, index, source, path)
       const queued = index.queue.find(
-        (item) =>
-          item.conversationId === id &&
-          item.tip === tip &&
-          item.state === "queued",
-      );
+        (item) => item.conversationId === id && item.tip === tip && item.state === 'queued',
+      )
       const entry = queued ?? {
         id: `${id}-${tip.slice(0, 7)}-${Date.now().toString(36)}`,
         conversationId: id,
@@ -1006,155 +821,125 @@ export function workspaces(host: Host) {
         tip,
         at,
         divergence,
-        state: "queued" as const,
+        state: 'queued' as const,
         ...(subject ? { subject } : {}),
         steps: [],
-      };
-      if (!queued) {
-        await log(tx, lander, entry, { step: "queued" });
-        index.queue.push(entry);
-        delete index.items[String(id)].landedOpen;
       }
-      if (idleReadBeforeWrites) await startIdleLander(tx, index, source);
+      if (!queued) {
+        await log(tx, lander, entry, { step: 'queued' })
+        index.queue.push(entry)
+        delete index.items[String(id)].landedOpen
+      }
+      if (idleReadBeforeWrites) await startIdleLander(tx, index, source)
       const position = index.queue
         .filter((item) => item.source === source)
-        .findIndex((item) => item.id === entry.id);
+        .findIndex((item) => item.id === entry.id)
       return {
         id: entry.id,
         position: position + 1,
         lander,
         text: `Submitted ${tip.slice(0, 7)} as ${entry.id}, position ${position + 1} in the ${target} queue. A failure comes back here; a landing reaches whoever started you and concludes you unless work is still under way. Log: lander conversation #${lander}.`,
-      };
-    }, context);
-    host.harness().resume();
-    return result;
+      }
+    }, context)
+    host.harness().resume()
+    return result
   }
   async function unavailable(id: ConversationId, context: Context) {
-    let workspace = await get(id, context);
-    if (!workspace) return undefined;
-    if (workspace.state === "failed") {
-      const kept = await ready(id, context, true);
-      if (kept)
-        return `Workspace setup failed and its checkout keeps changes: ${kept.reason ?? ""}`;
-      workspace = (await get(id, context))!;
-      if (workspace.state === "failed")
-        return `Workspace setup failed: ${workspace.error}; fix the cause, then call a tool again to retry the setup`;
+    let workspace = await get(id, context)
+    if (!workspace) return undefined
+    if (workspace.state === 'failed') {
+      const kept = await ready(id, context, true)
+      if (kept) return `Workspace setup failed and its checkout keeps changes: ${kept.reason ?? ''}`
+      workspace = (await get(id, context))!
+      if (workspace.state === 'failed')
+        return `Workspace setup failed: ${workspace.error}; fix the cause, then call a tool again to retry the setup`
     }
-    if (workspace.state === "removed") {
-      const kept = await ready(id, context);
-      if (kept)
-        return `Workspace is removed: ${kept.reason ?? "its checkout keeps changes"}`;
-      workspace = (await get(id, context))!;
+    if (workspace.state === 'removed') {
+      const kept = await ready(id, context)
+      if (kept) return `Workspace is removed: ${kept.reason ?? 'its checkout keeps changes'}`
+      workspace = (await get(id, context))!
     }
-    if (workspace.state !== "ready")
-      return `Workspace is ${workspace.state}: ${workspace.error ?? "checkout is not ready; send a new input to retry"}`;
-    const checkout = await registeredCheckout(workspace);
-    if (checkout.error)
-      return `Workspace check failed: git worktree list: ${checkout.error}`;
+    if (workspace.state !== 'ready')
+      return `Workspace is ${workspace.state}: ${workspace.error ?? 'checkout is not ready; send a new input to retry'}`
+    const checkout = await registeredCheckout(workspace)
+    if (checkout.error) return `Workspace check failed: git worktree list: ${checkout.error}`
     if (!checkout.registered)
-      return `Workspace checkout is missing or unregistered: ${workspace.path}${workspace.error ? `; ${workspace.error}` : ""}`;
-    return undefined;
+      return `Workspace checkout is missing or unregistered: ${workspace.path}${workspace.error ? `; ${workspace.error}` : ''}`
+    return undefined
   }
   async function ready(
     id: ConversationId,
     context: Context,
     retryFailed = false,
   ): Promise<KeptWork | undefined> {
-    const record = await get(id, context);
-    if (!record) return undefined;
-    const harness = host.harness();
-    const index = await harness.snapshot(
-      Workspaces,
-      ROOT_CONVERSATION_ID,
-      context,
-    );
+    const record = await get(id, context)
+    if (!record) return undefined
+    const harness = host.harness()
+    const index = await harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context)
     const parent = Object.entries(index?.items ?? {}).find(
       ([, workspace]) => workspace.path === record.source,
-    )?.[0];
+    )?.[0]
     const recreate = () =>
       serializeSourceWrites(record.source, async () => {
-        if (
-          parent &&
-          (await get(parseConversationId(Number(parent)), context))?.state !==
-            "ready"
-        )
-          return true;
-        const workspace = (await get(id, context))!;
-        if (
-          workspace.state === "ready" &&
-          !(await presentCheckout(id, context))
-        ) {
+        if (parent && (await get(parseConversationId(Number(parent)), context))?.state !== 'ready')
+          return true
+        const workspace = (await get(id, context))!
+        if (workspace.state === 'ready' && !(await presentCheckout(id, context))) {
           await harness.commit(async (tx) => {
-            (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[
-              String(id)
-            ].state = "removed";
-          }, context);
+            ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)].state = 'removed'
+          }, context)
         } else if (
-          workspace.state !== "removed" &&
-          !(
-            retryFailed &&
-            workspace.state === "failed" &&
-            !(await onDisk(workspace.path))
-          )
+          workspace.state !== 'removed' &&
+          !(retryFailed && workspace.state === 'failed' && !(await onDisk(workspace.path)))
         )
-          return false;
-        const remaining = await finishRemoval(id, workspace, context);
-        if (remaining) return remaining;
-        const exists = Boolean(
-          await git(workspace.source, "branch", "--list", workspace.branch),
-        );
+          return false
+        const remaining = await finishRemoval(id, workspace, context)
+        if (remaining) return remaining
+        const exists = Boolean(await git(workspace.source, 'branch', '--list', workspace.branch))
         const preserve =
-          exists &&
-          !(await contains(
-            workspace.source,
-            workspace.branch,
-            workspace.target,
-          ));
+          exists && !(await contains(workspace.source, workspace.branch, workspace.target))
         const base = await git(
           workspace.source,
-          "rev-parse",
+          'rev-parse',
           preserve ? workspace.branch : workspace.target,
-        );
+        )
         return harness.commit(async (tx) => {
-          const savedIndex = await tx.doc(Workspaces, ROOT_CONVERSATION_ID);
+          const savedIndex = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
           if (parent) {
-            const source = savedIndex.items[parent];
-            if (source.state !== "ready" || !(await onDisk(source.path)))
-              return true;
+            const source = savedIndex.items[parent]
+            if (source.state !== 'ready' || !(await onDisk(source.path))) return true
           }
-          const saved = savedIndex.items[String(id)];
-          saved.base = base;
-          saved.state = "preparing";
-          delete saved.error;
-          delete saved.landed;
+          const saved = savedIndex.items[String(id)]
+          saved.base = base
+          saved.state = 'preparing'
+          delete saved.error
+          delete saved.landed
           await tx.createTask(
             Preparation,
             { id, reset: true, preserve },
             {
               conversationId: id,
-              ownership: { kind: "conversation" },
+              ownership: { kind: 'conversation' },
               background: true,
             },
-          );
-          return false;
-        }, context);
-      });
-    let retry: boolean | KeptWork;
+          )
+          return false
+        }, context)
+      })
+    let retry: boolean | KeptWork
     do {
       if (parent) {
-        const parentId = parseConversationId(Number(parent));
-        await ready(parentId, context);
-        const source = (await get(parentId, context))!;
-        if (source.state === "failed")
-          throw new Error(
-            `Source workspace #${parent} setup failed: ${source.error}`,
-          );
-        retry = await serializeSourceWrites(source.source, recreate);
-      } else retry = await recreate();
-    } while (retry === true);
-    if (typeof retry === "object") return retry;
-    if ((await get(id, context))?.state !== "preparing") return undefined;
-    harness.resume();
+        const parentId = parseConversationId(Number(parent))
+        await ready(parentId, context)
+        const source = (await get(parentId, context))!
+        if (source.state === 'failed')
+          throw new Error(`Source workspace #${parent} setup failed: ${source.error}`)
+        retry = await serializeSourceWrites(source.source, recreate)
+      } else retry = await recreate()
+    } while (retry === true)
+    if (typeof retry === 'object') return retry
+    if ((await get(id, context))?.state !== 'preparing') return undefined
+    harness.resume()
     const task = await harness.commit(
       async (tx) =>
         (
@@ -1162,15 +947,15 @@ export function workspaces(host: Host) {
             {
               conversationId: id,
               kind: Preparation.definition.name,
-              order: "descending",
+              order: 'descending',
             },
             1,
           )
         ).items[0],
       context,
-    );
-    if (task) await harness.waitForTask(task.id, context);
-    return undefined;
+    )
+    if (task) await harness.waitForTask(task.id, context)
+    return undefined
   }
   return {
     Preparation,
@@ -1189,112 +974,91 @@ export function workspaces(host: Host) {
     sweep,
     async create(tx: Tx, id: ConversationId, cwd: string) {
       if (
-        !host
-          .extensions()
-          .some(
-            (extension) => extension.name === "workspaces" && extension.enabled,
-          )
+        !host.extensions().some((extension) => extension.name === 'workspaces' && extension.enabled)
       )
-        throw new Error("Enable workspaces to create an isolated conversation");
-      const checkout = await isolatable(cwd);
-      if ("reason" in checkout) throw new Error(checkout.reason);
-      const { source, target } = checkout;
-      const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID);
-      if (index.items[String(id)])
-        throw new Error("Conversation already has a workspace");
-      const branch = `ultimate/${createHash("sha256").update(host.home).digest("hex").slice(0, 6)}-${id}`;
-      let path = await treePath(await host.projectSettings(), treeName(branch));
+        throw new Error('Enable workspaces to create an isolated conversation')
+      const checkout = await isolatable(cwd)
+      if ('reason' in checkout) throw new Error(checkout.reason)
+      const { source, target } = checkout
+      const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+      if (index.items[String(id)]) throw new Error('Conversation already has a workspace')
+      const branch = `ultimate/${createHash('sha256').update(host.home).digest('hex').slice(0, 6)}-${id}`
+      let path = await treePath(await host.projectSettings(), treeName(branch))
       if (!path) {
-        await mkdir(join(host.home, "worktrees"), { recursive: true });
-        path = join(await realpath(join(host.home, "worktrees")), String(id));
+        await mkdir(join(host.home, 'worktrees'), { recursive: true })
+        path = join(await realpath(join(host.home, 'worktrees')), String(id))
       }
       index.items[String(id)] = {
         path,
         branch,
-        base: await git(source, "rev-parse", `refs/heads/${target}`),
+        base: await git(source, 'rev-parse', `refs/heads/${target}`),
         source,
         target,
-        state: "preparing",
-      };
-      const repositoryRelativeCwd = relative(source, await realpath(cwd));
+        state: 'preparing',
+      }
+      const repositoryRelativeCwd = relative(source, await realpath(cwd))
       await configure(tx, id, {
         cwd:
-          repositoryRelativeCwd === ".." ||
+          repositoryRelativeCwd === '..' ||
           repositoryRelativeCwd.startsWith(`..${sep}`) ||
           isAbsolute(repositoryRelativeCwd)
             ? path
             : join(path, repositoryRelativeCwd),
-      });
+      })
       await tx.createTask(
         Preparation,
         { id },
         {
           conversationId: id,
-          ownership: { kind: "conversation" },
+          ownership: { kind: 'conversation' },
           background: true,
         },
-      );
-      return index.items[String(id)];
+      )
+      return index.items[String(id)]
     },
     ready,
-    async info(
-      id: ConversationId,
-      context: Context,
-    ): Promise<WorkspaceInfo | null> {
-      const workspace = await get(id, context);
-      if (!workspace) return null;
-      const hasCheckout = await onDisk(join(workspace.path, ".git"));
+    async info(id: ConversationId, context: Context): Promise<WorkspaceInfo | null> {
+      const workspace = await get(id, context)
+      if (!workspace) return null
+      const hasCheckout = await onDisk(join(workspace.path, '.git'))
       return {
         ...workspace,
-        ahead: await git(
-          workspace.source,
-          "rev-list",
-          "--count",
-          `HEAD..${workspace.branch}`,
-        ).then(Number, () => null),
-        tip: hasCheckout
-          ? await git(workspace.path, "rev-parse", "HEAD")
-          : null,
-        sourceTip: await git(workspace.source, "rev-parse", "HEAD"),
-        currentBranch: hasCheckout
-          ? ((await currentBranch(workspace.path)) ?? null)
-          : null,
+        ahead: await git(workspace.source, 'rev-list', '--count', `HEAD..${workspace.branch}`).then(
+          Number,
+          () => null,
+        ),
+        tip: hasCheckout ? await git(workspace.path, 'rev-parse', 'HEAD') : null,
+        sourceTip: await git(workspace.source, 'rev-parse', 'HEAD'),
+        currentBranch: hasCheckout ? ((await currentBranch(workspace.path)) ?? null) : null,
         sourceBranch: (await currentBranch(workspace.source)) ?? null,
-      };
+      }
     },
     async discard(id: ConversationId, context: Context) {
-      const record = await get(id, context);
-      if (!record) throw new Error("Conversation has no workspace");
+      const record = await get(id, context)
+      if (!record) throw new Error('Conversation has no workspace')
       return serializeSourceWrites(record.source, async () => {
-        const workspace = (await get(id, context))!;
-        await idle(id, context);
-        if (workspace.state === "preparing")
-          throw new Error("Workspace is preparing");
-        if (workspace.state !== "removed") {
+        const workspace = (await get(id, context))!
+        await idle(id, context)
+        if (workspace.state === 'preparing') throw new Error('Workspace is preparing')
+        if (workspace.state !== 'removed') {
           if (await listedBySource(workspace))
             await removeCheckoutWithoutForce(
               await host.projectSettings(),
               workspace.source,
               workspace.path,
               treeName(workspace.branch),
-            );
+            )
           await host.harness().commit(async (tx) => {
-            (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[
-              String(id)
-            ].state = "removed";
-          }, context);
+            ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)].state = 'removed'
+          }, context)
         }
-        return { text: `Discarded isolate; kept branch ${workspace.branch}.` };
-      });
+        return { text: `Discarded isolate; kept branch ${workspace.branch}.` }
+      })
     },
     async stats(context: Context): Promise<WorkspaceStats> {
       const items = Object.values(
-        (
-          await host
-            .harness()
-            .snapshot(Workspaces, ROOT_CONVERSATION_ID, context)
-        )?.items ?? {},
-      );
+        (await host.harness().snapshot(Workspaces, ROOT_CONVERSATION_ID, context))?.items ?? {},
+      )
       const stats: WorkspaceStats = {
         total: items.length,
         ready: 0,
@@ -1305,64 +1069,55 @@ export function workspaces(host: Host) {
         ahead: 0,
         fresh: 0,
         dirty: 0,
-      };
-      for (const workspace of items) stats[workspace.state]++;
-      const gitProcessesAtOnce = 8;
-      const queue = items
-        .filter((workspace) => workspace.state === "ready")
-        .values();
+      }
+      for (const workspace of items) stats[workspace.state]++
+      const gitProcessesAtOnce = 8
+      const queue = items.filter((workspace) => workspace.state === 'ready').values()
       await Promise.all(
         Array.from({ length: gitProcessesAtOnce }, async () => {
           for (const workspace of queue) {
-            if (!(await onDisk(join(workspace.path, ".git")))) continue;
-            const tip = await git(workspace.path, "rev-parse", "HEAD");
-            if (await git(workspace.path, "status", "--porcelain"))
-              stats.dirty++;
-            if (tip === workspace.base) stats.fresh++;
-            else if (
-              await contains(
-                workspace.source,
-                tip,
-                `refs/heads/${workspace.target}`,
-              )
-            )
-              stats.landed++;
-            else stats.ahead++;
+            if (!(await onDisk(join(workspace.path, '.git')))) continue
+            const tip = await git(workspace.path, 'rev-parse', 'HEAD')
+            if (await git(workspace.path, 'status', '--porcelain')) stats.dirty++
+            if (tip === workspace.base) stats.fresh++
+            else if (await contains(workspace.source, tip, `refs/heads/${workspace.target}`))
+              stats.landed++
+            else stats.ahead++
           }
         }),
-      );
-      return stats;
+      )
+      return stats
     },
     disk(): Promise<WorkspaceDisk> {
-      const diskMeasurementCacheMs = 60_000;
+      const diskMeasurementCacheMs = 60_000
       if (disk.last && Date.now() - disk.last.at < diskMeasurementCacheMs)
-        return Promise.resolve(disk.last);
-      if (disk.running) return disk.running;
-      const directory = join(host.home, "worktrees");
+        return Promise.resolve(disk.last)
+      if (disk.running) return disk.running
+      const directory = join(host.home, 'worktrees')
       const promise: Promise<WorkspaceDisk> = Promise.all([
-        exec("du", ["-sk", directory], { timeout: 120_000 }).then(
-          ({ stdout }) => Number(stdout.split("\t")[0]) * 1024,
+        exec('du', ['-sk', directory], { timeout: 120_000 }).then(
+          ({ stdout }) => Number(stdout.split('\t')[0]) * 1024,
           () => null,
         ),
-        exec("btrfs", ["filesystem", "du", "-s", "--raw", directory], {
+        exec('btrfs', ['filesystem', 'du', '-s', '--raw', directory], {
           timeout: 120_000,
         }).then(
           ({ stdout }) => {
             const [, exclusiveBytes, sharedBytesCountedOnce] = stdout
               .trim()
-              .split("\n")
+              .split('\n')
               .at(-1)!
               .trim()
-              .split(/\s+/);
-            return Number(exclusiveBytes) + Number(sharedBytesCountedOnce);
+              .split(/\s+/)
+            return Number(exclusiveBytes) + Number(sharedBytesCountedOnce)
           },
           () => null,
         ),
       ])
         .then(([bytes, real]) => (disk.last = { bytes, real, at: Date.now() }))
-        .finally(() => (disk.running = undefined));
-      disk.running = promise;
-      return promise;
+        .finally(() => (disk.running = undefined))
+      disk.running = promise
+      return promise
     },
-  };
+  }
 }
