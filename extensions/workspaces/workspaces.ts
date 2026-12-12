@@ -201,7 +201,7 @@ export function workspaces(host: Host) {
   )
   const working = async (tx: Tx, id: ConversationId) =>
     (await host.want(Branches)?.working(tx, id)) ?? false
-  const Lander = createLander(host, Workspaces, serializeSourceWrites, {
+  const { Lander, PullRequestWait } = createLander(host, Workspaces, serializeSourceWrites, {
     starter: async (id, context) => host.want(Branches)?.starter(id, context),
     working,
     conclude: async (tx, id) =>
@@ -318,7 +318,7 @@ export function workspaces(host: Host) {
       for (const source of sources) if (await landerIdle(tx, index, source)) stopped.push(source)
       for (const source of stopped) {
         for (const item of index.queue)
-          if (item.source === source) {
+          if (item.source === source && item.state !== 'pr') {
             item.state = 'queued'
             delete item.step
           }
@@ -778,6 +778,13 @@ export function workspaces(host: Host) {
       const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
       const { source, target } = index.items[String(id)]
       const idleReadBeforeWrites = await landerIdle(tx, index, source)
+      const running = index.landers[source]
+      const sleeping =
+        !idleReadBeforeWrites &&
+        running !== undefined &&
+        (await tx.task(running))?.state.status === 'sleeping'
+          ? running
+          : undefined
       const lander = await ensureLanderBeforeWrites(tx, index, source, path)
       const queued = index.queue.find(
         (item) => item.conversationId === id && item.tip === tip && item.state === 'queued',
@@ -804,14 +811,21 @@ export function workspaces(host: Host) {
         .filter((item) => item.source === source)
         .findIndex((item) => item.id === entry.id)
       return {
+        sleeping,
         id: entry.id,
         position: position + 1,
         lander,
         text: `Submitted ${tip.slice(0, 7)} as ${entry.id}, position ${position + 1} in the ${target} queue. A failure comes back here; a landing reaches whoever started you and concludes you unless work is still under way. Log: lander conversation #${lander}.`,
       }
     }, context)
+    const { sleeping, ...submitted } = result
+    if (sleeping !== undefined) {
+      await host.harness().abortTask(sleeping, context)
+      await host.harness().waitForTask(sleeping, context)
+      await resume(context)
+    }
     host.harness().resume()
-    return result
+    return submitted
   }
   async function unavailable(id: ConversationId, context: Context) {
     let workspace = await get(id, context)
@@ -921,6 +935,7 @@ export function workspaces(host: Host) {
   return {
     Preparation,
     Lander,
+    PullRequestWait,
     resume,
     standLander,
     started: tasksStartedByThisModule,

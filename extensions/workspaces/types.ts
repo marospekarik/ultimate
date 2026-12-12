@@ -30,11 +30,12 @@ export type QueueEntry = {
   tip: string
   at: SubmitTimeEntryId
   divergence: string
-  state: 'queued' | 'landing'
+  state: 'queued' | 'landing' | 'pr'
   subject?: SubmitTimeSubject
   step?: string
   steps: LanderStep[]
   landed?: Landed
+  pr?: PullRequest
 }
 export type Landed = {
   sha: string
@@ -44,6 +45,7 @@ export type Landed = {
   refs?: StaleReferenceWarning[]
   weight?: Weight
 }
+export type PullRequest = { number: number; url: string; head: string }
 export type Weight = { added: number; removed: number; tokens: number }
 export type LanderCheck = {
   command: CheckCommand
@@ -65,6 +67,7 @@ export type LanderOutcome = {
   paths?: string[]
   refs?: StaleReferenceWarning[]
   weight?: Weight
+  pr?: PullRequest
   pushed?: PushedRemoteBranch
   needsRestart?: boolean
   restartsItself?: boolean

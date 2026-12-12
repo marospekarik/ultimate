@@ -18,7 +18,7 @@ import { defineTask, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { debounce, deadline } from '../../lib/timers.shared.ts'
 import { contains, git, slowGitTimeoutMs } from '../../lib/git.ts'
 import { readSettings, userSettingsPath } from '../../lib/settings.ts'
-import { overshadowed, retriedLater } from '../../lib/errors.shared.ts'
+import { ignoring, isExitCode, overshadowed, retriedLater } from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
 import { installOwed, installOwedPackages } from '../../lib/packages.ts'
 import { formatAgo, formatDuration } from '../../lib/format.shared.ts'
@@ -28,6 +28,8 @@ import { formatStaleRef, projectFiles, staleRefs, touchedBy } from '../../lib/st
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { CheckCache, CheckRan, SubmissionFailed, SubmissionLanded } from './api.ts'
 import type { CachedCheckPass } from './api.ts'
+import { decidePolls, parsePr, quoteMentions, realGh } from './pr.ts'
+import type { Gh, PrState } from './pr.ts'
 import { setup } from './setup.ts'
 import { addCheckout, listWorktrees, treePath } from './tree.ts'
 import type { Landed, LanderEntry, LanderOutcome, QueueEntry, WorkspaceIndex } from './types.ts'
@@ -125,6 +127,7 @@ type Host = Pick<
   | 'notice'
   | 'emit'
   | 'want'
+  | 'resource'
 >
 type Seconds = number
 type Check = { command: string; timeout?: Seconds }
@@ -132,7 +135,9 @@ type ConcurrentCheckGroup = Check[]
 type Settings = {
   checks: (Check | ConcurrentCheckGroup)[]
   push?: string
+  pr?: { remote: string; base: string }
 }
+const pullRequestPollIntervalMs = 5 * 60 * 1000
 const maxTargetMoveAttempts = 3
 type CheckLimits = { stall: Seconds; total: Seconds }
 const defaultCheckLimitsSeconds: CheckLimits = { stall: 2 * 60, total: 10 * 60 }
@@ -268,7 +273,7 @@ const parseCheck = (value: unknown): Check | undefined => {
   if (timeout === undefined) return { command }
   return typeof timeout === 'number' && timeout > 0 ? { command, timeout } : undefined
 }
-type LanderKeys = { checks?: unknown; push?: unknown }
+type LanderKeys = { checks?: unknown; push?: unknown; pr?: unknown }
 export const landerSettings = async (
   host: Pick<Host, 'projectSettings' | 'userHome' | 'projectRoot'>,
 ): Promise<Settings> => {
@@ -295,11 +300,16 @@ export const landerSettings = async (
     )
   if (lander?.push !== undefined && typeof lander.push !== 'string')
     throw new Error('lander.push must be a remote name')
-  const pushOutsidePreview =
-    lander?.push && !process.env.ULTIMATE_PREVIEW_BRANCH ? lander.push : undefined
+  const pr = parsePr(lander?.pr)
+  if (pr && lander?.push)
+    throw new Error(
+      'lander.pr and lander.push cannot both be set: pr pushes the branch and opens a pull request, push moves the target',
+    )
+  const outsidePreview = !process.env.ULTIMATE_PREVIEW_BRANCH
   return {
     checks: checks as Settings['checks'],
-    ...(pushOutsidePreview ? { push: pushOutsidePreview } : {}),
+    ...(lander?.push && outsidePreview ? { push: lander.push } : {}),
+    ...(pr && outsidePreview ? { pr } : {}),
   }
 }
 const lines = (text: string) => text.split('\n').filter(Boolean)
@@ -362,16 +372,18 @@ type UnderwayReportPhase = {
 type State =
   | { phase: 'next' }
   | { phase: 'land'; id: string; attempt: number; pushRetried?: boolean }
+  | { phase: 'poll' }
   | UnderwayReportPhase
   | CommittedDeliveryDecision
   | ConcludedBranchRelease
 
+type Runtime = TaskRuntime<{ source: string }, State, null, object>
 type LandRun = {
   id: string
   attempt: number
   pushRetried?: boolean
   entry: QueueEntry
-  runtime: TaskRuntime<{ source: string }, State, null, object>
+  runtime: Runtime
   context: Context
 }
 
@@ -701,6 +713,136 @@ export function createLander(
     )
   }
 
+  const endUntilNextPoll = async (tx: Tx, runtime: Runtime, source: string) => {
+    const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+    index.landers[source] = await tx.createTask(
+      PullRequestWait,
+      { source, until: runtime.now() + pullRequestPollIntervalMs },
+      {
+        conversationId: runtime.conversationId,
+        ownership: { kind: 'conversation' },
+        background: true,
+      },
+    )
+    return {
+      status: 'terminal',
+      outcome: { status: 'completed', result: null },
+    } as const
+  }
+  const openPullRequest = async (
+    run: LandRun,
+    index: WorkspaceIndex,
+    pr: NonNullable<Settings['pr']>,
+    sha: string,
+  ) => {
+    const { entry, runtime, context, id } = run
+    const { source, target } = entry
+    const { signal } = runtime
+    const gh = host.resource<Gh>('workspaces.gh', () => realGh)
+    const branch = index.items[String(entry.conversationId)].branch
+    if (pr.base !== target)
+      return fail(
+        run,
+        `lander.pr.base (${pr.base}) is not the branch this project lands into (${target})`,
+        undefined,
+        `Set lander.pr.base to "${target}" or retarget the project, then submit again.`,
+      )
+    try {
+      await gh(source, pr.remote, ['auth', 'status'], signal)
+    } catch (error) {
+      if (signal.aborted) throw error
+      return fail(
+        run,
+        'GitHub CLI is not usable',
+        failure(error),
+        'Install gh and run `gh auth login`, then submit again.',
+      )
+    }
+    await step(run, `pushing ${branch} to ${pr.remote}`)
+    try {
+      await remote(source, signal, 'push', '-q', pr.remote, `${sha}:refs/heads/${branch}`)
+    } catch (error) {
+      if (signal.aborted) throw error
+      const current = (
+        await remote(source, signal, 'ls-remote', pr.remote, `refs/heads/${branch}`)
+      ).split(/\s/)[0]
+      if (!current) return fail(run, `${pr.remote} rejected the push of ${branch}`, failure(error))
+      try {
+        await remote(
+          source,
+          signal,
+          'push',
+          '-q',
+          `--force-with-lease=refs/heads/${branch}:${current}`,
+          pr.remote,
+          `${sha}:refs/heads/${branch}`,
+        )
+      } catch (forced) {
+        if (signal.aborted) throw forced
+        return fail(run, `${pr.remote} rejected the push of ${branch}`, failure(forced))
+      }
+    }
+    const find = async () =>
+      (
+        JSON.parse(
+          await gh(
+            source,
+            pr.remote,
+            ['pr', 'list', '--head', branch, '--state', 'open', '--json', 'number,url'],
+            signal,
+          ),
+        ) as { number: number; url: string }[]
+      )[0]
+    let found = await runtime.memo<{ number: number; url: string }>(`pr:${id}`, context)
+    if (!found) {
+      let existing = await find()
+      if (!existing) {
+        const subject = entry.subject ?? {}
+        await gh(
+          source,
+          pr.remote,
+          [
+            'pr',
+            'create',
+            '--base',
+            pr.base,
+            '--head',
+            branch,
+            '--title',
+            quoteMentions(subject.title ?? `${branch} (${sha.slice(0, 7)})`),
+            '--body',
+            quoteMentions(
+              [subject.summary, `Diverged from the request: ${entry.divergence}`]
+                .filter(Boolean)
+                .join('\n\n'),
+            ),
+          ],
+          signal,
+        )
+        existing = await find()
+        if (!existing)
+          return fail(run, `Opened a pull request for ${branch}, but could not read it back`)
+      }
+      found = await runtime.memo(`pr:${id}`, existing, context)
+    }
+    const opened = { number: found.number, url: found.url, head: branch }
+    await runtime.commit(async (tx) => {
+      const draft = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+      draft.queue = draft.queue.filter(
+        (item) =>
+          item.id === id || item.state !== 'pr' || item.conversationId !== entry.conversationId,
+      )
+      const saved = draft.queue.find((item) => item.id === id)!
+      saved.state = 'pr'
+      saved.pr = opened
+      delete saved.step
+      await log(tx, runtime.conversationId, saved, {
+        step: `opened PR #${opened.number}`,
+      })
+      return { status: 'running', checkpoint: { phase: 'next' } }
+    }, context)
+  }
+
   const Lander = defineTask<{ source: string }, State, null>({
     name: 'workspaces.lander',
     version: 1,
@@ -709,8 +851,10 @@ export function createLander(
       next: (task, runtime, context) =>
         runtime.commit(async (tx) => {
           const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
-          const entry = index.queue.find((item) => item.source === task.input.source)
+          const own = index.queue.filter((item) => item.source === task.input.source)
+          const entry = own.find((item) => item.state !== 'pr')
           if (!entry) {
+            if (own.length) return { status: 'running', checkpoint: { phase: 'poll' } }
             delete index.landers[task.input.source]
             return { status: 'terminal', outcome: { status: 'completed', result: null } }
           }
@@ -776,6 +920,18 @@ export function createLander(
                   )
                     return
                 }
+              }
+              if (settings.pr) {
+                const { remote: name, base: branch } = settings.pr
+                if (await remote(path, signal, 'ls-remote', name, `refs/heads/${branch}`)) {
+                  await step(run, `fetching ${name}/${branch}`)
+                  await remote(path, signal, 'fetch', '-q', name, branch)
+                  await git(path, 'checkout', '-q', '--detach', '--force', 'FETCH_HEAD')
+                } else
+                  await step(
+                    run,
+                    `${name}/${branch} does not exist yet, starting from local ${target}`,
+                  )
               }
               await step(run, 'merging')
               if (
@@ -852,6 +1008,7 @@ export function createLander(
             )
           }
           const { base, integrated, refs } = checkedIntegration
+          if (settings.pr) return await openPullRequest(run, index, settings.pr, integrated)
           await step(run, 'fast-forwarding')
           let refused: string | undefined
           const moved = await serializeSourceWrites(source, async () => {
@@ -909,6 +1066,143 @@ export function createLander(
           if (signal.aborted) throw error
           return fail(run, 'it failed', failure(error))
         }
+      },
+      poll: async (task, runtime, context) => {
+        const { source } = task.input
+        const { signal } = runtime
+        const gh = host.resource<Gh>('workspaces.gh', () => realGh)
+        const index = (await runtime.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
+        const open = index.queue.filter((item) => item.source === source && item.state === 'pr')
+        if (
+          open.length === 0 ||
+          index.queue.some((item) => item.source === source && item.state !== 'pr')
+        )
+          return runtime.commit(
+            () => ({ status: 'running', checkpoint: { phase: 'next' } }),
+            context,
+          )
+        const prSettings = (await landerSettings(host)).pr
+        if (!prSettings) {
+          host.notice('lander.pr is no longer set; open pull requests are not being polled')
+          return runtime.commit((tx) => endUntilNextPoll(tx, runtime, source), context)
+        }
+        const states: Record<string, PrState | undefined> = {}
+        for (const item of open)
+          try {
+            const view = JSON.parse(
+              await gh(
+                source,
+                prSettings.remote,
+                ['pr', 'view', String(item.pr!.number), '--json', 'state,url'],
+                signal,
+              ),
+            ) as { state: PrState }
+            states[item.id] = view.state
+          } catch (error) {
+            if (signal.aborted) throw error
+            host.notice(`Polling PR #${item.pr!.number} failed: ${String(error)}`)
+          }
+        const decided = decidePolls(open, states)
+        const ended = decided.merged[0] ?? decided.closed[0]
+        if (ended === undefined)
+          return runtime.commit((tx) => endUntilNextPoll(tx, runtime, source), context)
+        const entry = open.find((item) => item.id === ended)!
+        const run: LandRun = {
+          id: entry.id,
+          attempt: 1,
+          entry,
+          runtime,
+          context,
+        }
+        const pr = entry.pr!
+        if (decided.closed[0] === ended)
+          return commitLandingOutcome(
+            run,
+            `was not landed: PR #${pr.number} was closed without merging`,
+            {
+              outcome: 'failed',
+              pr,
+              reason: `PR #${pr.number} was closed without merging`,
+              hint: 'Rework the branch and submit again to open a new pull request.',
+            },
+          )
+        const { remote: name, base: branch } = prSettings
+        const { target } = entry
+        try {
+          await remote(
+            source,
+            signal,
+            'fetch',
+            '-q',
+            name,
+            `+refs/heads/${branch}:refs/remotes/${name}/${branch}`,
+          )
+        } catch (error) {
+          if (signal.aborted) throw error
+          host.notice(
+            `Fetching ${name}/${branch} for merged PR #${pr.number} failed: ${String(error)}`,
+          )
+          return runtime.commit((tx) => endUntilNextPoll(tx, runtime, source), context)
+        }
+        const fetched = await git(source, 'rev-parse', `refs/remotes/${name}/${branch}`)
+        const mergeAt =
+          (await runtime.memo<{ tip: string; base: string }>(`pr-merged:${entry.id}`, context)) ??
+          (await runtime.memo(
+            `pr-merged:${entry.id}`,
+            {
+              tip: fetched,
+              base:
+                (await git(source, 'merge-base', `refs/heads/${target}`, fetched).catch(
+                  ignoring(isExitCode(1)),
+                )) || (await git(source, 'rev-parse', `refs/heads/${target}`)),
+            },
+            context,
+          ))
+        let hint: string | undefined
+        await serializeSourceWrites(source, async () => {
+          const current = await git(source, 'rev-parse', `refs/heads/${target}`)
+          if (current === mergeAt.tip) return
+          if (!(await contains(source, current, mergeAt.tip))) {
+            hint = `Local ${target} has diverged from ${name}/${branch}, so it was left alone: merge or rebase it yourself.`
+            return
+          }
+          try {
+            const holder = (await listWorktrees(source)).find(
+              (tree) => tree.branch === target,
+            )?.path
+            if (holder) await rewriteTree(holder, 'merge', '-q', '--ff-only', mergeAt.tip)
+            else await git(source, 'update-ref', `refs/heads/${target}`, mergeAt.tip, current)
+          } catch (error) {
+            hint = `Local ${target} could not be fast-forwarded to ${name}/${branch}: ${failure(error)}`
+          }
+        })
+        const commits = lines(
+          await git(source, 'log', '--oneline', `${mergeAt.base}..${mergeAt.tip}`),
+        )
+        const paths = lines(await git(source, 'diff', '--name-only', mergeAt.base, mergeAt.tip))
+        const weight = await landingWeight(source, mergeAt.base, mergeAt.tip)
+        const needsRestart =
+          (await realpath(source)) === (await realpath(host.ultimateRoot)) && restartNeeded(paths)
+        return commitLandingOutcome(
+          run,
+          [
+            `was merged as PR #${pr.number} (${mergeAt.tip.slice(0, 7)} on ${name}/${branch}).`,
+            ...(commits.length ? [`Commits:\n${commits.join('\n')}`] : []),
+            ...(hint ? [hint] : []),
+            ...(needsRestart ? ['Needs restart.'] : []),
+          ].join('\n'),
+          {
+            outcome: 'landed',
+            sha: mergeAt.tip,
+            base: mergeAt.base,
+            commits,
+            paths,
+            ...(weight ? { weight } : {}),
+            pr,
+            ...(hint ? { hint } : {}),
+            ...(needsRestart ? { needsRestart } : {}),
+          },
+        )
       },
       report: async (task, runtime, context) => {
         const { id, conversationId, text, headline, outcome } = task.state.checkpoint
@@ -1027,12 +1321,47 @@ export function createLander(
         const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
         if (index.landers[task.input.source] === task.id) delete index.landers[task.input.source]
         for (const item of index.queue)
-          if (item.source === task.input.source) {
+          if (item.source === task.input.source && item.state !== 'pr') {
             item.state = 'queued'
             delete item.step
           }
         return { status: 'terminal', outcome: { status: 'aborted' } }
       }, context),
   })
-  return Lander
+  const PullRequestWait = defineTask<
+    { source: string; until: number },
+    { phase: 'wait' } | { phase: 'poll' },
+    null
+  >({
+    name: 'workspaces.pr-wait',
+    version: 1,
+    initial: () => ({ phase: 'wait' }),
+    phases: {
+      wait: (task, runtime, context) =>
+        runtime.sleepUntil(task.input.until, { phase: 'poll' }, context),
+      poll: (task, runtime, context) =>
+        runtime.commit(async (tx) => {
+          const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+          const { source } = task.input
+          if (index.landers[source] === runtime.taskId)
+            index.landers[source] = await tx.createTask(
+              Lander,
+              { source },
+              {
+                conversationId: runtime.conversationId,
+                ownership: { kind: 'conversation' },
+              },
+            )
+          return { status: 'terminal', outcome: { status: 'completed', result: null } }
+        }, context),
+    },
+    abort: (task, runtime, context) =>
+      runtime.commit(async (tx) => {
+        const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+        if (index.landers[task.input.source] === runtime.taskId)
+          delete index.landers[task.input.source]
+        return { status: 'terminal', outcome: { status: 'aborted' } }
+      }, context),
+  })
+  return { Lander, PullRequestWait }
 }

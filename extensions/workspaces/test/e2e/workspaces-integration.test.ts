@@ -808,7 +808,7 @@ const reacted = (f: Awaited<ReturnType<typeof fixture>>) =>
   until(async () => (await f.host.eventLog.reactors()).every((reactor) => reactor.lag === 0))
 it.concurrent('emits one landed event across a replayed report and a reopen', async () => {
   const f = await lander({})
-  const task = createLander(f.host, Workspaces, (_source, operation) => operation(), {
+  const { Lander: task } = createLander(f.host, Workspaces, (_source, operation) => operation(), {
     starter: async () => undefined,
     working: async () => false,
     conclude: async () => {},
@@ -2802,4 +2802,108 @@ it.concurrent('checks stale references in the project subdirectory rather than t
   const [report] = await submitted(f, id)
   expect(report).toContain('Stale reference: AGENTS.md:1: `docs/gone.md` does not exist')
   expect(report).not.toContain('missing-at-root.md')
+})
+
+function stubGh(
+  f: Awaited<ReturnType<typeof fixture>>,
+  created: (branch: string) => Promise<'MERGED' | 'CLOSED' | 'OPEN'>,
+) {
+  const calls: string[][] = []
+  let state: 'MERGED' | 'CLOSED' | 'OPEN' | undefined
+  let branch: string | undefined
+  f.host.resource<unknown>(
+    'workspaces.gh',
+    () => async (_cwd: string, _remote: string, args: string[]) => {
+      calls.push(args)
+      const [command, sub] = args
+      if (command === 'auth') return ''
+      if (sub === 'create') {
+        branch = args[args.indexOf('--head') + 1]
+        state = await created(branch)
+        return 'https://github.com/example/my-app/pull/7'
+      }
+      if (sub === 'list')
+        return JSON.stringify(
+          branch ? [{ number: 7, url: 'https://github.com/example/my-app/pull/7' }] : [],
+        )
+      if (sub === 'view')
+        return JSON.stringify({ state, url: 'https://github.com/example/my-app/pull/7' })
+      throw new Error(`unexpected gh ${args.join(' ')}`)
+    },
+  )
+  return calls
+}
+it.concurrent('pr mode: pushes the branch, opens a PR without moving the target, and lands the merge', async () => {
+  const { paths, bare } = await withRemote()
+  const f = await lander(
+    { pr: { remote: 'origin', base: 'main' }, checks: ['test -f base.txt'] },
+    paths,
+  )
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  const tip = await commit(workspace.path, 'pr.txt')
+  const before = await git(f.projectRoot, 'rev-parse', 'main')
+  let mainDuringPr: string | undefined
+  const calls = stubGh(f, async (branch) => {
+    mainDuringPr = await git(f.projectRoot, 'rev-parse', 'main')
+    expect(await git(bare, 'rev-parse', branch)).toBe(tip)
+    expect(await git(bare, 'rev-parse', 'main')).toBe(before)
+    await git(bare, 'update-ref', 'refs/heads/main', tip)
+    return 'MERGED'
+  })
+  const { id: submission } = await f.service.submit(id, 'None', context)
+  const [report] = await submitted(f, id)
+  expect(mainDuringPr).toBe(before)
+  expect(calls.find((args) => args[1] === 'create')).toEqual(
+    expect.arrayContaining(['--base', 'main', '--head', workspace.branch]),
+  )
+  expect(report).toContain('was merged as PR #7')
+  expect(await git(f.projectRoot, 'rev-parse', 'main')).toBe(tip)
+  const result = (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
+    .results[submission]
+  expect(result).toMatchObject({ outcome: 'landed', sha: tip, base: before, pr: { number: 7 } })
+  expect(result.steps.map((row) => row.step)).toContain('opened PR #7')
+})
+it.concurrent('pr mode: a PR closed without merging fails the submission', async () => {
+  const { paths } = await withRemote()
+  const f = await lander({ pr: { remote: 'origin', base: 'main' } }, paths)
+  const id = await f.create()
+  await f.service.ready(id, context)
+  await commit((await f.service.get(id, context))!.path, 'closed.txt')
+  const before = await git(f.projectRoot, 'rev-parse', 'main')
+  stubGh(f, async () => 'CLOSED')
+  const { id: submission } = await f.service.submit(id, 'None', context)
+  const [report] = await submitted(f, id)
+  expect(report).toContain('PR #7 was closed without merging')
+  expect(await git(f.projectRoot, 'rev-parse', 'main')).toBe(before)
+  expect(
+    (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!.results[
+      submission
+    ],
+  ).toMatchObject({ outcome: 'failed', pr: { number: 7 } })
+})
+it.concurrent('pr mode: a submission while the lander sleeps between polls restarts it and opens its PR too', async () => {
+  const { paths } = await withRemote()
+  const f = await lander({ pr: { remote: 'origin', base: 'main' } }, paths)
+  stubGh(f, async () => 'OPEN')
+  const open = (conversationId: ConversationId) =>
+    until(async () => {
+      const index = (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
+      return index.queue.some(
+        (item) => item.conversationId === conversationId && item.state === 'pr',
+      )
+    })
+  const first = await f.create()
+  await f.service.ready(first, context)
+  await commit((await f.service.get(first, context))!.path, 'first.txt')
+  await f.service.submit(first, 'None', context)
+  await open(first)
+  const second = await f.create()
+  await f.service.ready(second, context)
+  await commit((await f.service.get(second, context))!.path, 'second.txt')
+  await f.service.submit(second, 'None', context)
+  await open(second)
+  const index = (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
+  expect(index.queue.filter((item) => item.state === 'pr')).toHaveLength(2)
 })

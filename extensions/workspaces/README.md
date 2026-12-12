@@ -164,9 +164,16 @@ markers, so the exceptions of a project are reviewed in one place and the scanne
 
 Settings (`.ultimate/settings.json`), both optional:
 `"lander": { "checks": ["pnpm check", [{ "command": "pnpm test", "timeout": 180 }, "pnpm test:e2e"]], "push": "origin" }`.
-`landers` in `~/.ultimate/settings.json` (`{ "<project root>": { "checks", "push" } }`) overrides those keys for that
+`landers` in `~/.ultimate/settings.json` (`{ "<project root>": { "checks", "push", "pr" } }`) overrides those keys for that
 project on this machine, so a person's own remote or check limits stay out of the committed file.
 Anything that must follow every landing (a deploy, a notification) is an automation on `workspaces.landed`.
+
+`"lander": { "pr": { "remote": "origin", "base": "main" } }` (refused together with `push`) ends a submission in a pull
+request: the lander merges into the fetched remote base, runs the checks, pushes the conversation branch to `pr.remote`
+and opens a PR with `gh` (`pr.base` must be the project target). The entry stays queued as state `pr`. A background
+`workspaces.pr-wait` task wakes the lander every five minutes to poll `gh pr view`; a merged PR fast-forwards local target
+when it is an ancestor and lands the submission, a closed PR fails it. The lander never moves target itself. Tests replace
+the `workspaces.gh` resource.
 
 ### Events
 
