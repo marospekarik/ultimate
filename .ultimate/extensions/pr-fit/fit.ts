@@ -38,7 +38,7 @@ export const questions = {
     instructions:
       'Does the pull request solve a problem or add a capability that this setup, as the profile describes it, actually has or uses?',
     criteria: {
-      true: 'It touches something the profile says is used daily or is a pain point (phone use, branches, the lander, voice, cost, keep-warm, upstream merges, systemd projects over a tailnet).',
+      true: 'It touches something the profile says is used daily or is a pain point (phone use, branches, the lander, voice, cost, prompt caching, upstream merges, systemd projects over a tailnet).',
       false:
         'It targets something the profile does not use or mention, or something the profile says is not used.',
     },
@@ -46,7 +46,7 @@ export const questions = {
   overlap: {
     type: 'noul',
     instructions:
-      'Does the pull request change the same area as a local feature the fork already carries (pause, smart-merge updates, messages routing and quiet replies, ChatGPT voice login, the sandbox, Docs, project-rail)?',
+      'Does the pull request change the same area as a local feature the fork already carries (PR mode in the lander, per-person lander settings, usage-limit backup models, Docs, project-rail)?',
   },
   cost: {
     type: 'score',

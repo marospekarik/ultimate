@@ -14,4 +14,4 @@
 - Local features already carried: the lander's PR mode, per-person lander settings, usage-limit backup models,
   Docs, project-rail.
 - Personal features live in `~/.ultimate/extensions`, not in the clone.
-- Not used: Shopify or company setups, Windows or macOS specifics, Google models, MCP-heavy workflows, several users.
+- Not used: Shopify or company setups, Windows or macOS specifics, Google models outside Antigravity, MCP-heavy workflows, several users.
