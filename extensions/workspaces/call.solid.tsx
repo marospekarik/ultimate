@@ -69,6 +69,19 @@ function StatusChip(props: { state: Submission }) {
           )
         }}
       </Match>
+      <Match when={props.state.pr}>
+        {(pr) => (
+          <a
+            class={cn(chip, 'text-brand hover:underline')}
+            href={pr().url}
+            rel="noreferrer"
+            target="_blank"
+            title={pr().url}
+          >
+            PR #{pr().number} open
+          </a>
+        )}
+      </Match>
       <Match when={props.state.landing}>
         <span class={cn(chip, 'text-brand')}>
           <LoaderCircle class="size-3 shrink-0 animate-spin" />

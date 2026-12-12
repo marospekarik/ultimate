@@ -35,6 +35,7 @@ export function headline(outcome: LanderOutcome, target?: string) {
   const landed = outcome.commits?.length
     ? `Landed ${short(outcome.sha!)}${on}`
     : `Nothing new to land${on}`
+  if (outcome.pr) return `${landed} · merged as PR #${outcome.pr.number}`
   if (outcome.pushed) return `${landed} · pushed to ${outcome.pushed}`
   return `${landed} · ${outcome.reason ?? 'not pushed'}`
 }
@@ -80,6 +81,18 @@ export function OutcomeBody(props: { outcome: LanderOutcome; context: string }) 
         <p class={props.outcome.restartsItself ? 'text-muted-foreground' : 'text-warning'}>
           {restartLine(props.outcome.restartsItself)}
         </p>
+      </Show>
+      <Show when={props.outcome.pr}>
+        {(pr) => (
+          <a
+            class="text-muted-foreground hover:text-foreground hover:underline"
+            href={pr().url}
+            rel="noreferrer"
+            target="_blank"
+          >
+            PR #{pr().number}
+          </a>
+        )}
       </Show>
       <Show when={props.outcome.hint}>
         <p class="text-muted-foreground">{props.outcome.hint}</p>
