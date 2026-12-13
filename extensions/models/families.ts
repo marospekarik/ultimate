@@ -77,10 +77,7 @@ export async function familiesView(host: ExtensionHost): Promise<FamiliesView> {
     const follows = name === DEFAULT_FAMILY && !spec.model && pi.model
     return {
       name,
-      color: spec.color,
-      ...(spec.model ? { model: spec.model } : {}),
-      ...(spec.backup ? { backup: spec.backup } : {}),
-      ...(spec.thinking ? { thinking: spec.thinking } : {}),
+      ...spec,
       ...(follows ? { follows: refName(pi.model!), followsThinking: pi.thinking } : {}),
       builtin: Object.hasOwn(BUILTIN_FAMILIES, name),
       ...(teamFieldNotOverridden(name) ? { project: true as const } : {}),
@@ -146,6 +143,7 @@ function familyOverridesOnly(families: SaveFamilies['families'], defaults: Famil
       backup: spec.backup,
       thinking: spec.thinking,
       color: spec.color,
+      fast: spec.fast,
     }
     const changed = Object.fromEntries(
       Object.entries(own).filter(

@@ -20,10 +20,6 @@ type Message = Pick<Stored, 'id' | 'reply' | 'state' | 'questions' | 'closed'> &
   to: number | 'user' | 'remote'
 }
 
-export function openQuestions(message: Message) {
-  return answerable(message) ? (message.questions ?? []) : []
-}
-
 export function newestAsked(messages: readonly Message[]) {
   return messages.findLast((message) => openQuestion(message) && !!message.questions?.length)?.id
 }
@@ -35,7 +31,7 @@ export const keyCard = (conversation: ConversationId | undefined, messages: read
 
 export function forgetSettled(cards: Record<string, CardState>, messages: readonly Message[]) {
   const open = new Set(
-    messages.flatMap((message) => (answerable(message) ? [cardKey(message.id)] : [])),
+    messages.flatMap((message) => (answerable(message, true) ? [cardKey(message.id)] : [])),
   )
   const kept = Object.entries(cards).filter(([card]) => open.has(card))
   const keepStoreIdentityWhenNothingSettled = kept.length === Object.keys(cards).length

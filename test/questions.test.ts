@@ -443,7 +443,7 @@ describe('questions on a message', () => {
     expect(await note(now + 24 * 60 * 60_000)).toBeDefined()
   })
 
-  it('dismisses one open question with a one-way note that starts no run, leaving the others open', async () => {
+  it('dismisses without waking the asker and accepts one explicit reopen answer', async () => {
     const f = await fixture()
     const id = await f.ultimate()
     const first = (await f.ask(id, { text: 'Keep it running?', questions: [decisions[2]] }))
@@ -463,21 +463,44 @@ describe('questions on a message', () => {
       re: first.id,
       reply: false,
       state: 'delivered',
+      dismissed: true,
       text: expect.stringContaining('(message ' + first.id + '): questions 3. Land it?'),
     })
-    expect(log.find((m) => m.id === note)?.text).toContain(
-      'A dismissal is final: do not ask it again, in any words.',
-    )
+    expect(log.find((m) => m.id === note)?.text).toContain('Do not ask it again, in any words.')
     const after = await f.entries(id)
     expect(after.findLast((entry) => entry.kind === 'board.message')?.data).toMatchObject({
       id: note,
       delivery: 'note',
+      dismissed: true,
     })
     expect(after.filter((entry) => entry.kind === 'pi.assistant')).toHaveLength(before)
     await expect(f.dismiss(first.id)).rejects.toThrow('These questions are no longer open')
-    await expect(f.answer({ messageId: first.id, text: 'Yes' })).rejects.toThrow(
-      'These questions are no longer open',
+    const response = {
+      answers: [{ question: 'Land it?', answer: 'Yes' }],
+      note: 'After checking the build.',
+    }
+    const answer = { messageId: first.id, ...response }
+    await expect(f.answer(answer)).rejects.toThrow('These questions are no longer open')
+
+    const reopen = { ...answer, reopen: true }
+    const { id: reply } = await f.answer(reopen)
+    await f.settled()
+    const sent = {
+      id: reply,
+      from: 'user',
+      re: first.id,
+      text: '3: Yes\n\nNote: After checking the build.',
+      response,
+    }
+    const messages = (await f.log()).messages
+    expect(messages.find((m) => m.id === first.id)?.state).toBe('answered')
+    expect(messages.find((m) => m.id === reply)).toMatchObject(sent)
+    const delivered = (await f.entries(id)).findLast((entry) => entry.kind === 'board.message')
+    expect(delivered?.data).toMatchObject({ ...sent, delivery: 'steer' })
+    expect(f.observed).toContainEqual(
+      expect.stringContaining(`Answer to message ${first.id}:\n${sent.text}`),
     )
+    await expect(f.answer(reopen)).rejects.toThrow('These questions are no longer open')
   })
 })
 

@@ -1,4 +1,3 @@
-import { CardActions } from './points.web.ts'
 import { MessageCircleQuestion } from '@lucide/solid'
 import { createEffect, createMemo, createSignal, For, onSettled, Show, useContext } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
@@ -6,7 +5,6 @@ import { Form } from '@/components/ui/form.solid.tsx'
 import { Kbd } from '@/components/ui/kbd.solid.tsx'
 import {
   PromptBox,
-  Provided,
   api,
   cn,
   errorMessage,
@@ -24,7 +22,7 @@ import {
 } from '@/sdk/solid'
 import { deadline } from '../../lib/timers.shared.ts'
 import type { Cancel } from '../../lib/timers.shared.ts'
-import { answerable, openQuestion } from '../../lib/message-state.shared.ts'
+import { answerable, canReopen, openQuestion } from '../../lib/message-state.shared.ts'
 import { QuestionItem } from './question.solid.tsx'
 import { AnswerAction, DismissAction, MessagesDoc } from './refs.ts'
 import type { Message, Reply } from './refs.ts'
@@ -40,7 +38,6 @@ import {
   choices,
   keyCard,
   keyOf,
-  openQuestions,
 } from './card-state.web.ts'
 import type { CardState, Draft } from './card-state.web.ts'
 
@@ -55,14 +52,13 @@ type CardProps = {
   message: Message
   keys?: boolean
   class?: string
-  withActions?: boolean
   answerWith?: (answer: Reply, keepalive?: boolean) => Promise<unknown>
   sendLabel?: string
 }
 
 export function MessageQuestions(props: CardProps) {
   return (
-    <Show when={answerable(props.message) && props.message.id} keyed>
+    <Show when={answerable(props.message, true) && props.message.id} keyed>
       {(id) => <AnswerCard {...props} id={id} />}
     </Show>
   )
@@ -75,7 +71,7 @@ const Key = (props: { children: string; class?: string }) => (
 )
 
 function AnswerCard(props: CardProps & { id: number }) {
-  const questions = createMemo(() => openQuestions(props.message))
+  const questions = createMemo(() => props.message.questions ?? [])
   const card = () => cardKey(props.id)
   const [cards, setCards] = useUiState<Record<string, CardState>>(CARDS_KEY, {})
   const state = createMemo(() => cardOf(cards(), card(), questions()))
@@ -91,12 +87,18 @@ function AnswerCard(props: CardProps & { id: number }) {
   const answerRequest = () => {
     const id = props.id
     const where = inTranscript ? shownIn() : undefined
+    const reopen = canReopen(props.message)
     return (
       props.answerWith ??
       ((reply: Reply, keepalive?: boolean) =>
         api.action(
           AnswerAction,
-          { messageId: id, ...reply, ...(where === undefined ? {} : { in: where }) },
+          {
+            messageId: id,
+            ...reply,
+            ...(reopen ? { reopen } : {}),
+            ...(where === undefined ? {} : { in: where }),
+          },
           { keepalive },
         ))
     )
@@ -117,9 +119,6 @@ function AnswerCard(props: CardProps & { id: number }) {
   }
   const Actions = (controls: { disabled: boolean; class?: string }) => (
     <Show when={openQuestion(props.message)}>
-      <Show when={props.withActions !== false}>
-        <Provided point={CardActions} input={{ message: props.message }} last />
-      </Show>
       <Button
         aria-label={`Dismiss message ${props.id}`}
         variant="ghost"
@@ -423,27 +422,9 @@ function AnswerCard(props: CardProps & { id: number }) {
       <div class={frame()} data-questions-card={card()} ref={root}>
         <div class="flex items-center gap-2 px-3 pt-2.5 pb-1 font-mono text-[0.6875rem] text-muted-foreground">
           <MessageCircleQuestion class="size-3.5 text-brand" />
-          <span class="text-foreground">
-            {questions().length === 1 ? '1 question' : `${questions().length} questions`}
-          </span>
-          <Show when={questions().length > 1}>
-            <span class="ml-auto flex items-center gap-2">
-              <span>
-                {ready().length}/{questions().length}
-              </span>
-              <span class="flex items-center gap-1" aria-hidden="true">
-                <For each={questions()} keyed={false}>
-                  {(_, i) => (
-                    <span
-                      class={cn(
-                        'h-1 rounded-full transition-[width,background-color] duration-300 ease-out',
-                        word(i) ? 'w-3 bg-brand' : 'w-1.5 bg-muted-foreground/30',
-                      )}
-                    />
-                  )}
-                </For>
-              </span>
-            </span>
+          <span>{questions().length === 1 ? '1 question' : `${questions().length} questions`}</span>
+          <Show when={openQuestion(props.message)}>
+            <span class="ml-auto text-amber-700 dark:text-amber-300">Awaiting your reply</span>
           </Show>
         </div>
         <div class="space-y-0.5 px-1.5">
@@ -487,7 +468,7 @@ function AnswerCard(props: CardProps & { id: number }) {
             onSubmit={() => Promise.resolve(send(false, writerNow()))}
             onUploading={uploadingIn('note')}
             onValue={(value) => change((old) => ({ ...old, note: value }), true)}
-            placeholder="Anything else? Sent with your answers, or on its own…"
+            placeholder="Add a note…"
             ready={() => ready().length > 0}
             ref={(element) => {
               noteField = element

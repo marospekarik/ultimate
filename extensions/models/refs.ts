@@ -77,6 +77,7 @@ export type FamilyView = {
   /** `provider/id` its conversations move to when the model's provider hits a usage limit. */
   backup?: string
   thinking?: ModelThinkingLevel
+  fast?: boolean
   /** Pi's default model and thinking, which a default family without its own runs. */
   follows?: string
   followsThinking?: ModelThinkingLevel
@@ -119,10 +120,7 @@ export type FamiliesView = {
 export const FamiliesAction = actionRef<null, FamiliesView>('models', 'families')
 
 export type SaveFamilies = {
-  families: Record<
-    string,
-    { model?: string; backup?: string; thinking?: ModelThinkingLevel; color: string }
-  >
+  families: Record<string, Pick<FamilyView, 'model' | 'backup' | 'thinking' | 'color' | 'fast'>>
   /** Which family each feature (`summaries`, `preview`) runs on; agents keep theirs in their definitions. */
   assign: Record<string, string>
   /** Features whose user-settings pin (`summaryModel`, `instance.model`) a family replaces. */

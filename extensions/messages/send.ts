@@ -3,6 +3,7 @@ import type { Context } from '@earendil-works/chord/context'
 import { defineDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { Standing } from '../subagents/api.ts'
+import { ConversationsApi } from '../conversations/api.ts'
 import { Messages, MessageSent } from './api.ts'
 import type { Message, Question } from './api.ts'
 import type { Via } from './refs.ts'
@@ -64,6 +65,8 @@ export async function send(
     device?: Device
     via?: Via
     answeredIn?: ConversationId
+    reopen?: boolean
+    response?: Message['response']
     report?: boolean
     routed?: EntryId
     stillReports?: (tx: Tx) => Promise<boolean>
@@ -130,13 +133,20 @@ export async function send(
     if (requestId !== undefined && requests?.ids[requestId] !== undefined)
       return requests.ids[requestId]
     if (callId !== undefined && receipt?.ids[callId] !== undefined) return receipt.ids[callId]
-    const stillTakes = (m: Message) => (input.dismiss ? openQuestion(m) : answerable(m))
+    const stillTakes = (m: Message) =>
+      input.dismiss ? openQuestion(m) : answerable(m, options.reopen)
     let answersReplaced: number | undefined
     if (answerId !== undefined) {
       const original = (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages.find(
         (m) => m.id === answerId,
       )
       if (!original || !stillTakes(original)) throw new Error('These questions are no longer open')
+      if (
+        options.reopen &&
+        typeof original.from === 'number' &&
+        (await host.need(ConversationsApi).concludedIn(tx)).has(original.from)
+      )
+        throw new Error('This conversation has concluded. Resume it before replying.')
       answersReplaced = replacedBy(original)
     }
     let images: Message['images']
@@ -177,6 +187,8 @@ export async function send(
       ...(report ? { report: true as const } : {}),
       ...(options.routed === undefined ? {} : { routed: options.routed }),
       ...(via ? { via } : {}),
+      ...(options.response ? { response: options.response } : {}),
+      ...(input.dismiss ? { dismissed: true as const } : {}),
       ...(from === 'user' && !via && device ? writerOf(device) : {}),
     })
     const askerKeepsOneCard =
@@ -231,7 +243,7 @@ export async function send(
         const { kind, data, content } = notification
         await watcher.admit(tx, {
           type: 'write',
-          requestId: `${kind}:${data.message}`,
+          requestId: `${kind}:${message.id}`,
           entry: { kind, data, model: [{ role: 'user', content, timestamp: Date.now() }] },
         })
       }
