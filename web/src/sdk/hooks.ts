@@ -171,6 +171,7 @@ export {
   AnswerText,
   CompactEnabled,
   ComposerPlaceholder,
+  ComposerPrefix,
   Dictation,
   DictationShortcut,
   EmptyTranscript,

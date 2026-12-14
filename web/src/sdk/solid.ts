@@ -72,6 +72,7 @@ export {
   codeBlockRenderers,
   CompactEnabled,
   ComposerPlaceholder,
+  ComposerPrefix,
   ComposerRedirect,
   composerRenderers,
   ConversationScope,

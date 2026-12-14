@@ -196,6 +196,9 @@ while it gives a target, Enter and the send button call `send(text)` instead of 
 sending states. A redirect also sets aside images and steer
 and queue; to only change what the box says, provide `ComposerPlaceholder` instead:
 `provide(ComposerPlaceholder, (input) => () => (input().conversation === mine ? 'Ask the coach…' : undefined))`.
+To put text before what the composer sends without touching the draft, provide `ComposerPrefix`:
+`provide(ComposerPrefix, (input) => () => (input().conversation === mine ? { text: 'About #3', sent: () => clear() } : undefined))`.
+It joins the text with a blank line, `sent` runs once the input was accepted, and a redirect's sends go without it.
 Only the shown conversation's composer takes typing shortcuts
 (Escape, Shift+Tab); a scoped one does not.
 
