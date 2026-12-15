@@ -324,3 +324,24 @@ it("starts a thread on the model picked for it and leaves the source's model alo
   ).toBe('low')
   expect(await model(ultimate)).toEqual(before)
 })
+
+it("starts a thread after the source compacted: the first request begins with the source's last request", async () => {
+  const { server, requests, ultimate, start } = await fixture()
+  for (const text of ['plan the thing', 'and more']) {
+    await post(server, `/api/conversations/${ultimate}/submit`, { text })
+    await server.harness.waitForIdle(context)
+  }
+  const conversation = (await server.harness.conversation(ultimate, context))!
+  await server.harness.waitForTask(await conversation.compact(undefined, context), context)
+  await post(server, `/api/conversations/${ultimate}/submit`, { text: 'after compaction' })
+  await server.harness.waitForIdle(context)
+  const sourceRequest = requests.at(-1)!.messages
+
+  const thread = await start('why?')
+  await until(async () => requests.at(-1)!.messages.length > sourceRequest.length)
+  await server.harness.waitForIdle(context)
+  const threadRequest = requests.at(-1)!.messages
+  expect(threadRequest.slice(0, sourceRequest.length)).toEqual(sourceRequest)
+  const own = `You are conversation #${thread}.`
+  expect(threadRequest.slice(sourceRequest.length).some((m) => m.content === own)).toBe(true)
+})
