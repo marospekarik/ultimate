@@ -101,8 +101,18 @@ function Field(props: {
   )
 }
 
+const Mark = (props: { who: string }) => (
+  <span
+    class="mt-0.5 shrink-0 rounded-sm bg-emerald-600/15 px-1 font-mono text-[0.625rem] text-emerald-700 dark:text-emerald-300"
+    data-option-mark
+  >
+    {props.who}
+  </span>
+)
+
 export function QuestionItem(props: {
   question: Question
+  marks?: { who: string; answer: string | string[] }[]
   index: number
   messageId: number
   draft: Draft | undefined
@@ -117,6 +127,14 @@ export function QuestionItem(props: {
   onUploading: (busy: boolean) => void
 }) {
   const list = createMemo(() => choices(props.question))
+  const markers = (label: string) =>
+    (props.marks ?? []).filter(({ answer }) => [answer].flat().includes(label))
+  const unplaced = () =>
+    (props.marks ?? []).flatMap(({ who, answer }) => {
+      const labels = props.question.kind === 'scale' ? [] : list().map((choice) => choice.label)
+      const rest = [answer].flat().filter((given) => !labels.includes(given))
+      return rest.length ? [{ who, text: rest.join(', ') }] : []
+    })
   const [active, setActive] = createSignal<number>()
   const words = createMemo(() => answerOf(props.question, props.draft))
   const number = () => position(props.question, props.index)
@@ -216,6 +234,9 @@ export function QuestionItem(props: {
                     </span>
                   </Show>
                 </span>
+                <For each={choice().custom ? [] : markers(choice().label)}>
+                  {(marked) => <Mark who={marked.who} />}
+                </For>
                 <Show when={choice().recommended}>
                   <span class="mt-0.5 shrink-0 font-mono text-[0.625rem] text-brand">my pick</span>
                 </Show>
@@ -325,6 +346,14 @@ export function QuestionItem(props: {
                 </div>
               </Show>
             </Show>
+            <For each={unplaced()}>
+              {(marked) => (
+                <p class="mt-1.5 flex items-start gap-1.5 text-xs text-foreground/85">
+                  <Mark who={marked.who} />
+                  <span class="min-w-0">{marked.text}</span>
+                </p>
+              )}
+            </For>
           </div>
         </div>
       </div>
