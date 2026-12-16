@@ -2893,6 +2893,19 @@ it.concurrent('pr mode: a submission while the lander sleeps between polls resta
   const index = (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
   expect(index.queue.filter((item) => item.state === 'pr')).toHaveLength(2)
 })
+/** Wait until `submission` has a result or an open PR; return both. */
+async function prSettled(f: Awaited<ReturnType<typeof fixture>>, submission: string) {
+  const index = () => f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context)
+  await until(async () => {
+    const now = (await index())!
+    return (
+      submission in now.results ||
+      now.queue.some((item) => item.id === submission && item.state === 'pr')
+    )
+  })
+  const now = (await index())!
+  return { result: now.results[submission], open: now.queue.find((item) => item.id === submission) }
+}
 it.concurrent('retries a fetch once when another landing moved the tracking ref under it', async () => {
   const { paths, bare } = await withRemote()
   const other = join(paths.directory, 'other')
@@ -2925,4 +2938,86 @@ it.concurrent('retries a fetch once when another landing moved the tracking ref 
   const [report] = await submitted(f, id)
   await access(moved)
   expect(report).toContain('Pushed to origin/main.')
+})
+it.concurrent('pr mode: refuses to overwrite commits on the remote branch and names them', async () => {
+  const { paths, bare } = await withRemote()
+  const f = await lander({ pr: { remote: 'origin', base: 'main' } }, paths)
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  await commit(workspace.path, 'mine.txt')
+  const other = join(f.directory, 'co-owner')
+  await git(f.directory, 'clone', '-q', bare, other)
+  await git(
+    other,
+    '-c',
+    'user.email=t@e.com',
+    '-c',
+    'user.name=T',
+    'commit',
+    '-q',
+    '--allow-empty',
+    '-m',
+    'co-owner fix',
+  )
+  await git(other, 'push', '-q', 'origin', `HEAD:refs/heads/${workspace.branch}`)
+  const theirs = await git(bare, 'rev-parse', workspace.branch)
+  const calls = stubGh(f, async () => 'OPEN')
+  const { id: submission } = await f.service.submit(id, 'None', context)
+  const { result } = await prSettled(f, submission)
+  expect(await git(bare, 'rev-parse', workspace.branch)).toBe(theirs)
+  expect(result).toMatchObject({ outcome: 'failed' })
+  expect(result.output).toContain('co-owner fix')
+  expect(calls.some((args) => args[1] === 'create')).toBe(false)
+})
+it.concurrent('pr mode: submit with pr updates that open PR branch by fast-forward', async () => {
+  const { paths, bare } = await withRemote()
+  const f = await lander({ pr: { remote: 'origin', base: 'main' } }, paths)
+  const other = join(f.directory, 'author')
+  await git(f.directory, 'clone', '-q', bare, other)
+  await git(
+    other,
+    '-c',
+    'user.email=t@e.com',
+    '-c',
+    'user.name=T',
+    'commit',
+    '-q',
+    '--allow-empty',
+    '-m',
+    'open pr',
+  )
+  await git(other, 'push', '-q', 'origin', 'HEAD:refs/heads/feature')
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  await git(workspace.path, 'fetch', '-q', bare, 'feature')
+  await git(workspace.path, 'merge', '-q', '--ff-only', 'FETCH_HEAD')
+  const tip = await commit(workspace.path, 'fix.txt')
+  const calls: string[][] = []
+  f.host.resource<unknown>(
+    'workspaces.gh',
+    () => async (_cwd: string, _remote: string, args: string[]) => {
+      calls.push(args)
+      if (args[0] === 'auth') return ''
+      if (args[1] === 'view')
+        return JSON.stringify({
+          number: 65,
+          url: 'https://github.com/example/my-app/pull/65',
+          state: 'OPEN',
+          headRefName: 'feature',
+          baseRefName: 'main',
+          isCrossRepository: false,
+        })
+      throw new Error(`unexpected gh ${args.join(' ')}`)
+    },
+  )
+  const { id: submission } = await f.service.submit(id, 'None', context, 65)
+  const { result, open } = await prSettled(f, submission)
+  expect(result).toBeUndefined()
+  const entry = open!
+  expect(entry.pr).toMatchObject({ number: 65, head: 'feature' })
+  expect(await git(bare, 'rev-parse', 'feature')).toBe(tip)
+  expect(calls.some((args) => args[1] === 'create')).toBe(false)
+  expect(await git(bare, 'branch', '--list', workspace.branch)).toBe('')
 })
