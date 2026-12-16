@@ -1,5 +1,5 @@
 ---
 name: designer
 addTools: []
-skills: [solid-ui, verify-ui, write-extension]
+skills: [solid-ui, verify-ui, write-extension, concept-images]
 ---
