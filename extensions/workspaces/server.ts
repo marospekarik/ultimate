@@ -3,7 +3,7 @@ import { parseConversationId } from '../../lib/ids.shared.ts'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { onCommit } from '../../lib/commits.ts'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
-import { obj, opt, str } from '@earendil-works/pi-schema'
+import { int, obj, opt, str } from '@earendil-works/pi-schema'
 import { strEnum } from '../../lib/schema.ts'
 import {
   configure,
@@ -253,7 +253,7 @@ export default function workspaceExtension(host: ExtensionHost) {
         name: 'workspace',
         executionMode: 'sequential',
         description:
-          'Inspect your workspace and source tips, or submit your clean, verified tip to the lander (submit requires divergence from the original request).',
+          "Inspect your workspace and source tips, or submit your clean, verified tip to the lander (submit requires divergence from the original request). In PR mode, submit with pr: <number> to push to that open pull request's branch instead of opening a new one; a push that is not a fast-forward is refused.",
         parameters: obj({
           action: strEnum(['status', 'submit']),
           divergence: opt(
@@ -262,8 +262,15 @@ export default function workspaceExtension(host: ExtensionHost) {
                 "Required for submit. How the delivered result differs from what was originally asked: new agreements, a different approach or library, changed scope. Say 'None' when it matches.",
             }),
           ),
+          pr: opt(
+            int({
+              minimum: 1,
+              description:
+                'Submit only, PR mode only: the number of an open pull request whose branch this submission updates.',
+            }),
+          ),
         }),
-        async execute({ action, divergence }, api, caller) {
+        async execute({ action, divergence, pr }, api, caller) {
           if (action === 'status')
             return finish({
               conversationId: api.conversationId,
@@ -280,7 +287,7 @@ export default function workspaceExtension(host: ExtensionHost) {
             )
               throw new Error(`Only a top-level main conversation can ${action} its own workspace`)
           }, caller)
-          return finish(await service.submit(api.conversationId, divergence ?? '', caller))
+          return finish(await service.submit(api.conversationId, divergence ?? '', caller, pr))
         },
       }),
     ],

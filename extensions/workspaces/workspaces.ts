@@ -740,10 +740,15 @@ export function workspaces(host: Host) {
     id: ConversationId,
     divergence: string,
     context: Context,
+    updates?: number,
   ): Promise<SubmitResult> {
     if (!divergence?.trim())
       throw new Error(
         "Submitting requires divergence: describe changes from the original request, or say 'None'.",
+      )
+    if (updates !== undefined && !(await landerSettings(host)).pr)
+      throw new Error(
+        'Submitting with pr needs lander.pr in the project settings; submit without pr to land directly.',
       )
     divergence = divergence.trim()
     const workspace = await get(id, context)
@@ -786,6 +791,7 @@ export function workspaces(host: Host) {
         at,
         divergence,
         state: 'queued' as const,
+        ...(updates !== undefined ? { updates } : {}),
         ...(subject ? { subject } : {}),
         steps: [],
       }

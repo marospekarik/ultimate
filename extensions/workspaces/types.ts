@@ -36,6 +36,7 @@ export type QueueEntry = {
   steps: LanderStep[]
   landed?: Landed
   pr?: PullRequest
+  updates?: number
 }
 export type Landed = {
   sha: string

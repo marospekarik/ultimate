@@ -323,6 +323,11 @@ const installHint =
   'pnpm install failed in the host clone: run `pnpm install --frozen-lockfile` there before restarting.'
 const remote = (cwd: string, signal: AbortSignal, ...args: string[]) =>
   git({ cwd, signal, timeout: slowGitTimeoutMs }, ...args)
+const fetchRetryingLock = (cwd: string, signal: AbortSignal, ...args: string[]) =>
+  remote(cwd, signal, 'fetch', ...args).catch((error: unknown) => {
+    if (signal.aborted || !failure(error).includes('cannot lock ref')) throw error
+    return remote(cwd, signal, 'fetch', ...args)
+  })
 const rewriteTree = (cwd: string, ...args: string[]) =>
   git({ cwd, timeout: slowGitTimeoutMs }, ...args)
 
@@ -741,7 +746,7 @@ export function createLander(
     const { source, target } = entry
     const { signal } = runtime
     const gh = host.resource<Gh>('workspaces.gh', () => realGh)
-    const branch = index.items[String(entry.conversationId)].branch
+    let branch = index.items[String(entry.conversationId)].branch
     if (pr.base !== target)
       return fail(
         run,
@@ -760,29 +765,54 @@ export function createLander(
         'Install gh and run `gh auth login`, then submit again.',
       )
     }
+    let updated: { number: number; url: string } | undefined
+    if (entry.updates !== undefined) {
+      const view = JSON.parse(
+        await gh(
+          source,
+          pr.remote,
+          [
+            'pr',
+            'view',
+            String(entry.updates),
+            '--json',
+            'number,url,state,headRefName,baseRefName,isCrossRepository',
+          ],
+          signal,
+        ),
+      ) as {
+        number: number
+        url: string
+        state: PrState
+        headRefName: string
+        baseRefName: string
+        isCrossRepository: boolean
+      }
+      if (view.state !== 'OPEN' || view.baseRefName !== pr.base || view.isCrossRepository)
+        return fail(
+          run,
+          `PR #${entry.updates} is not an open pull request into ${pr.base} from a branch on ${pr.remote}`,
+          undefined,
+          'Submit without pr to open a new pull request.',
+        )
+      branch = view.headRefName
+      updated = { number: view.number, url: view.url }
+    }
     await step(run, `pushing ${branch} to ${pr.remote}`)
     try {
       await remote(source, signal, 'push', '-q', pr.remote, `${sha}:refs/heads/${branch}`)
     } catch (error) {
       if (signal.aborted) throw error
-      const current = (
-        await remote(source, signal, 'ls-remote', pr.remote, `refs/heads/${branch}`)
-      ).split(/\s/)[0]
-      if (!current) return fail(run, `${pr.remote} rejected the push of ${branch}`, failure(error))
-      try {
-        await remote(
-          source,
-          signal,
-          'push',
-          '-q',
-          `--force-with-lease=refs/heads/${branch}:${current}`,
-          pr.remote,
-          `${sha}:refs/heads/${branch}`,
-        )
-      } catch (forced) {
-        if (signal.aborted) throw forced
-        return fail(run, `${pr.remote} rejected the push of ${branch}`, failure(forced))
-      }
+      if (!(await remote(source, signal, 'ls-remote', pr.remote, `refs/heads/${branch}`)))
+        return fail(run, `${pr.remote} rejected the push of ${branch}`, failure(error))
+      await remote(source, signal, 'fetch', '-q', pr.remote, `refs/heads/${branch}`)
+      const dropped = await git(source, 'log', '--oneline', `${sha}..FETCH_HEAD`)
+      return fail(
+        run,
+        `${pr.remote}/${branch} has commits your tip does not contain, so the push was refused`,
+        dropped || failure(error),
+        `Merge ${pr.remote}/${branch} into your workspace, verify and submit again.`,
+      )
     }
     const find = async () =>
       (
@@ -795,7 +825,8 @@ export function createLander(
           ),
         ) as { number: number; url: string }[]
       )[0]
-    let found = await runtime.memo<{ number: number; url: string }>(`pr:${id}`, context)
+    let found =
+      updated ?? (await runtime.memo<{ number: number; url: string }>(`pr:${id}`, context))
     if (!found) {
       let existing = await find()
       if (!existing) {
@@ -839,7 +870,7 @@ export function createLander(
       saved.pr = opened
       delete saved.step
       await log(tx, runtime.conversationId, saved, {
-        step: `opened PR #${opened.number}`,
+        step: `${updated ? 'updated' : 'opened'} PR #${opened.number}`,
       })
       return { status: 'running', checkpoint: { phase: 'next' } }
     }, context)
@@ -906,7 +937,7 @@ export function createLander(
                 settings.push &&
                 (await remote(path, signal, 'ls-remote', settings.push, `refs/heads/${target}`))
               ) {
-                await remote(path, signal, 'fetch', '-q', settings.push, target)
+                await fetchRetryingLock(path, signal, '-q', settings.push, target)
                 const fetched = await git(path, 'rev-parse', 'FETCH_HEAD')
                 if (!(await contains(path, fetched, 'HEAD'))) {
                   await step(run, `merging ${settings.push}/${target}`)
@@ -927,7 +958,7 @@ export function createLander(
                 const { remote: name, base: branch } = settings.pr
                 if (await remote(path, signal, 'ls-remote', name, `refs/heads/${branch}`)) {
                   await step(run, `fetching ${name}/${branch}`)
-                  await remote(path, signal, 'fetch', '-q', name, branch)
+                  await fetchRetryingLock(path, signal, '-q', name, branch)
                   await git(path, 'checkout', '-q', '--detach', '--force', 'FETCH_HEAD')
                   base = await git(path, 'rev-parse', 'HEAD')
                 } else
@@ -1132,10 +1163,9 @@ export function createLander(
         const { remote: name, base: branch } = prSettings
         const { target } = entry
         try {
-          await remote(
+          await fetchRetryingLock(
             source,
             signal,
-            'fetch',
             '-q',
             name,
             `+refs/heads/${branch}:refs/remotes/${name}/${branch}`,

@@ -166,8 +166,9 @@ Anything that must follow every landing (a deploy, a notification) is an automat
 request: the lander merges into the fetched remote base, runs the checks, pushes the conversation branch to `pr.remote`
 and opens a PR with `gh` (`pr.base` must be the project target). The entry stays queued as state `pr`. A background
 `workspaces.pr-wait` task wakes the lander every five minutes to poll `gh pr view`; a merged PR fast-forwards local target
-when it is an ancestor and lands the submission, a closed PR fails it. The lander never moves target itself. Tests replace
-the `workspaces.gh` resource.
+when it is an ancestor and lands the submission, a closed PR fails it. The lander never moves target itself. Pushes
+are never forced: a rejected push fails and lists the remote commits it would drop. `workspace submit` with `pr: <number>`
+pushes to that open PR's head branch instead of opening a new PR. Tests replace the `workspaces.gh` resource.
 
 ### Events
 
