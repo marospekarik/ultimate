@@ -177,6 +177,7 @@ export {
   EmptyTranscript,
   ErrorReport,
   FileUpload,
+  FirstRunSetup,
   MessageReference,
   ParkedRuns,
   RunStart,
