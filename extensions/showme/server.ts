@@ -484,7 +484,7 @@ export const secrets = [
   {
     name: 'OPENAI_API_KEY',
     description:
-      'OpenAI platform key for watch_video, which asks gpt-6.3-astra about recorded clips',
+      'Fallback OpenAI platform key for watch_video when no ChatGPT/Codex login is configured',
     url: 'https://platform.openai.com/api-keys',
   },
 ]
@@ -493,7 +493,7 @@ export const actions = {
   clip: implementAction(ClipAction, async (args, { host }) => {
     const path = args && typeof args === 'object' && 'path' in args ? args.path : undefined
     if (typeof path !== 'string') throw new Error('Expected { path } of a recorded clip.')
-    const bytes = await readFile(recordingIn(host.home, path))
+    const bytes = await readFile(await recordingIn(host.home, path))
     return `data:video/webm;base64,${bytes.toString('base64')}`
   }),
   parentOrigins: implementAction(
