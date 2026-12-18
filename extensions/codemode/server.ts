@@ -92,6 +92,8 @@ export { SummaryDoc }
 export const docs = [CodemodeStoreDoc, SummaryDoc, PendingDoc]
 const terminal = { status: 'terminal', outcome: { status: 'completed', result: null } } as const
 
+type ConversationsOptions = { after?: number; limit?: number }
+
 function localReads(host: ExtensionHost, context: Context) {
   const conversations = () =>
     host.harness().commit(async (tx) => {
@@ -154,7 +156,11 @@ function localReads(host: ExtensionHost, context: Context) {
     }
     return matches
   }
-  const listed = async () => {
+  const listed = async (options?: ConversationsOptions) => {
+    const { after, limit: max } = options ?? {}
+    if (after !== undefined && (!Number.isInteger(after) || after < 0))
+      throw new Error('after must be a nonnegative integer conversation id')
+    const count = max === undefined ? undefined : limit(max)
     const harness = host.harness()
     const graph = await harness.watchTaskGraph(context)
     await graph.stop()
@@ -172,7 +178,10 @@ function localReads(host: ExtensionHost, context: Context) {
       live: graph.value.tasks,
     })
     const done = concludedWithOwners(records, ui['ext.conversations.concluded'])
-    return records.map((record) => {
+    const matching = after === undefined ? records : records.filter((record) => record.id > after)
+    const window =
+      count === undefined ? matching : matching.toSorted((a, b) => b.id - a.id).slice(0, count)
+    return window.map((record) => {
       const summary = summaries.get(record.id)
       return {
         ...record,
@@ -190,7 +199,7 @@ function localReads(host: ExtensionHost, context: Context) {
   }
   return {
     system: () => host.system(),
-    conversations: () => listed(),
+    conversations: ([options]) => listed(options as ConversationsOptions | undefined),
     entries: ([conversation, options]) => entries(conversation, options as EntriesOptions),
     search: ([text, options]) => search(text, options as SearchOptions),
     trace: ([query]) => host.trace.query(query ?? {}),
@@ -302,7 +311,7 @@ function helpers(host: ExtensionHost): Helper[] {
     {
       name: 'conversations',
       summary:
-        '(options?) — stored conversations; busy tracks own foreground work, underway includes owned subagents and background work',
+        '(options?) — stored conversations; after is an exclusive id, limit takes the newest rows; busy tracks own foreground work, underway includes owned subagents and background work',
       execute: read('conversations', 0),
     },
     {
@@ -686,10 +695,10 @@ export default function codemode(host: ExtensionHost) {
         return [
           'Use codemode for dependent/parallel calls, filtered results or introspection; single calls use tools directly.' +
             ' Only text(), image() and return values enter context; filter to concise findings.' +
-            ' Discover extension contracts with ultimate.apis() and read one with ultimate.api(name); act on them through tools.action({extension, action, args}).' +
+            ' Discover extension contracts with await ultimate.apis() and read one with await ultimate.api(name); act on them through await tools.action({extension, action, args}).' +
             ' A subagent started from a script runs in the background; wait for it at top level.',
           `A script makes at most ${MAX_MODEL_CALLS} models.classify/generateImages calls; its result ends with a usage line. A script resumes after a restart; keep long-run progress with store() so a later call can continue.`,
-          `Globals over the whole harness (each result is journaled):\n${reference}\nTo change any of it: \`tools.action\` calls every action the UI calls, \`tools.setDoc\` replaces a document and \`tools.sql\` runs SQL on the live database.\nFull signatures: \`${join(host.ultimateRoot, 'extensions/codemode/README.md')}\` (Introspection).`,
+          `Globals over the whole harness (all return promises; each result is journaled):\n${reference}\nTo change any of it: \`tools.action\` calls every action the UI calls, \`tools.setDoc\` replaces a document and \`tools.sql\` runs SQL on the live database.\nFull signatures: \`${join(host.ultimateRoot, 'extensions/codemode/README.md')}\` (Introspection).`,
           sameTools,
           scriptOnly,
         ]

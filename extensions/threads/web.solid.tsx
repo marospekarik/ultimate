@@ -40,6 +40,9 @@ import { Toggle } from '@/components/ui/toggle.solid.tsx'
 import { featureAccent } from '../../lib/conversation-ref.web.ts'
 import { ConcludeAction, FeatureTag, useConcluded } from '../conversations/ui.solid.tsx'
 import { ThreadDoc } from '../conversations/refs.ts'
+import type { Item } from '../inbox/refs.ts'
+import { TodoActions } from '../inbox/ui.solid.tsx'
+import { StandingAction } from '../subagents/refs.ts'
 import { handoffOf } from '../lineage/ui.solid.tsx'
 import { ThreadStartCard } from '../messages/ui.solid.tsx'
 import { UnderRow, Unlisted } from '../sidebar/ui.solid.tsx'
@@ -203,6 +206,45 @@ function ThreadAction(props: { entry: EntryRecord; text: string }) {
         <MessagesSquare />
       </Button>
     </Show>
+  )
+}
+
+function TodoThreadAction(props: {
+  item: Item
+  prompt: string
+  run: (action: Promise<unknown>) => Promise<unknown>
+}) {
+  const { open } = useOpenThread()
+  const [busy, setBusy] = createSignal(false)
+  const start = async (source: string, text: string) => {
+    if (busy()) return
+    setBusy(true)
+    try {
+      const id = await api.action(StandingAction, { name: 'ultimate' })
+      const { id: thread } = await writingAs(source, () =>
+        api.action(StartAction, { source: id, text }),
+      )
+      writingAs(source, () => {
+        showSurface('agent')
+        switchConversation(id)
+        open(id, { thread })
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Button
+      aria-label={`${props.item.owner === 'user' ? 'Ask @ultimate to help with' : 'Have @ultimate work on'} #${props.item.id} in a thread`}
+      class="text-muted-foreground"
+      disabled={busy()}
+      onClick={(_, details) => props.run(start(details.source, props.prompt))}
+      size="sm"
+      variant="ghost"
+    >
+      <MessagesSquare class="size-3.5" />
+      {props.item.owner === 'user' ? 'Ask in a thread' : 'Work in a thread'}
+    </Button>
   )
 }
 
@@ -489,5 +531,6 @@ export default defineWebExtension({
     }),
     provide(TranscriptMark, RepliesMark),
     provide(UnderRow, SidebarThreads),
+    provide(TodoActions, TodoThreadAction),
   ],
 })
