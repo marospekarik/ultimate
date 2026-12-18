@@ -85,6 +85,13 @@ async function changes(
   id: ConversationId,
   workspace: WorkspaceIndex['items'][string],
 ): Promise<KeptWork> {
+  const upstream = await git(
+    workspace.path,
+    'rev-parse',
+    '--verify',
+    '--quiet',
+    `${workspace.target}@{upstream}`,
+  ).catch(ignoring(isExitCode(1)))
   return {
     id,
     uncommitted: (await git(workspace.path, 'status', '--porcelain')).split('\n').filter(Boolean)
@@ -94,8 +101,11 @@ async function changes(
         workspace.path,
         'rev-list',
         '--count',
-        `${workspace.target}..${workspace.branch}`,
-        `${workspace.target}..HEAD`,
+        workspace.branch,
+        'HEAD',
+        '--not',
+        workspace.target,
+        ...(upstream ? [upstream] : []),
       ),
     ),
   }
@@ -129,6 +139,7 @@ async function workLostWithCheckout(
         '--not',
         workspace.target,
         ...branch,
+        '--remotes',
       ),
     ),
   }

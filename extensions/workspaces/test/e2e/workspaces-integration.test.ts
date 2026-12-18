@@ -2020,6 +2020,25 @@ it.concurrent('pending warns about branch commits; release keeps only dirty or d
   expect(await f.service.release([clean], context)).toEqual([])
 })
 
+it.concurrent('progress counts only the commits a branch made when it merged an upstream its target lags behind', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  // As a fetch would: origin/main moves on by three commits, while the local main stays behind.
+  await git(f.projectRoot, 'remote', 'add', 'origin', join(f.home, 'origin.git'))
+  await git(f.projectRoot, 'checkout', '-q', '-b', 'upstream')
+  for (const name of ['one.txt', 'two.txt', 'three.txt']) await commit(f.projectRoot, name)
+  await git(f.projectRoot, 'update-ref', 'refs/remotes/origin/main', 'upstream')
+  await git(f.projectRoot, 'checkout', '-q', 'main')
+  await git(f.projectRoot, 'branch', '--set-upstream-to=origin/main', 'main')
+  await commit(workspace.path, 'own.txt')
+  await git(workspace.path, 'merge', '--no-edit', 'origin/main')
+  expect(await actions.progress({ ids: [id] }, { host: f.host } as ActionContext)).toEqual([
+    { id, uncommitted: 0, unlanded: 2 },
+  ])
+})
+
 it('sweep removes unrecorded clean worktrees and merged branches but keeps and reports dirty ones', async () => {
   const f = await fixture()
   await mkdir(join(f.home, 'worktrees'), { recursive: true })
@@ -2208,6 +2227,30 @@ it.concurrent('release handles failed checkouts but never removes detached unlan
     JSON.stringify(await f.call(detached, 'bash', { command: 'git rev-parse HEAD' })),
   ).toContain(tip)
   expect(await git(workspace.path, 'rev-parse', 'HEAD')).toBe(tip)
+})
+
+it.concurrent('release frees a checkout whose pull request branch is pushed, and keeps one not pushed', async () => {
+  const { paths } = await withRemote()
+  const f = await fixture([], paths)
+  const pushed = await f.create()
+  const unpushed = await f.create()
+  for (const [id, pr] of [
+    [pushed, 'pr-pushed'],
+    [unpushed, 'pr-unpushed'],
+  ] as const) {
+    await f.service.ready(id, context)
+    const workspace = (await f.service.get(id, context))!
+    await git(workspace.path, 'checkout', '-q', '-b', pr, 'main')
+    await commit(workspace.path, `${pr}.txt`)
+    if (id === pushed) await git(workspace.path, 'push', '-q', 'origin', pr)
+  }
+  const { path } = (await f.service.get(pushed, context))!
+  expect(await f.service.release([pushed, unpushed], context)).toEqual([
+    { id: unpushed, uncommitted: 0, unlanded: 1 },
+  ])
+  await expect(access(path)).rejects.toThrow('ENOENT')
+  expect(await git(f.projectRoot, 'branch', '--list', 'pr-pushed')).toContain('pr-pushed')
+  expect((await f.service.get(unpushed, context))!.state).toBe('ready')
 })
 
 it.concurrent('release keeps a checkout whose commits git cannot read, naming the object', async () => {
