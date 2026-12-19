@@ -374,6 +374,7 @@ it('leaves out a server that ~/.ultimate/mcp.json switches off or pins to anothe
   )
   const names = async () => {
     const host = createTestExtensionHost({
+      ...apis(),
       userHome: root,
       projectRoot: root,
       projectSettings: async () => ({}),
