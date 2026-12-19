@@ -557,7 +557,11 @@ it('marks the options other people chose with their photo or initials, and their
     (mark) =>
       `${mark.closest('[data-question]')?.getAttribute('data-question')} ${mark.parentElement?.textContent}`,
   )
-  expect(marked).toEqual(['0 Status lineVvavotom', '0 Status lineVvavotom', '1 VvavoAfter the demo'])
+  expect(marked).toEqual([
+    '0 Status lineVvavotom',
+    '0 Status lineVvavotom',
+    '1 VvavoAfter the demo',
+  ])
   expect(
     [...card.querySelectorAll('[data-option-mark] img')].map((img) => img.getAttribute('src')),
   ).toEqual(['https://example.test/tom.png'])

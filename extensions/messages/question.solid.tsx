@@ -2,6 +2,7 @@ import { Check } from '@lucide/solid'
 import type { JSX } from '@solidjs/web'
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
 import { Markdown } from '@/components/markdown/markdown.solid.tsx'
+import { Avatar } from '@/components/ui/avatar.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { Toggle } from '@/components/ui/toggle.solid.tsx'
 import { cn, PromptBox } from '@/sdk/solid'
@@ -101,29 +102,12 @@ function Field(props: {
   )
 }
 
-const initials = (who: string) =>
-  who
-    .split(/[\s._-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]!.toUpperCase())
-    .join('')
-
 const Mark = (props: { who: string; avatar?: string }) => (
   <span
     class="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-600/15 py-px pr-1.5 pl-px font-mono text-[0.625rem] text-emerald-700 dark:text-emerald-300"
     data-option-mark
   >
-    <Show
-      when={props.avatar}
-      fallback={
-        <span class="grid size-4 place-items-center rounded-full bg-emerald-600/25 text-[0.5rem] font-semibold">
-          {initials(props.who)}
-        </span>
-      }
-    >
-      {(src) => <img alt="" class="size-4 rounded-full object-cover" src={src()} />}
-    </Show>
+    <Avatar class="bg-emerald-600/25 text-current" name={props.who} src={props.avatar} />
     {props.who}
   </span>
 )
