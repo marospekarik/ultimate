@@ -12,6 +12,8 @@ import { compareExtensions, discoverExtensions } from '../lib/discovery.ts'
 import { defaultOff } from '../shared/extension-api.ts'
 import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 import { createRegistry, toolRenderers } from '../web/src/sdk/registry.ts'
+import { projectHome } from '../lib/project-paths.ts'
+import { decisionRoot } from '../lib/project-setup.ts'
 
 const homes: string[] = []
 const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
@@ -464,6 +466,22 @@ it('turns a default-off built-in on from user or project settings', async () => 
   expect(enabled('cloud')).toBe(false)
   expect(discovered.settings.layers.get('sounds')).toBe('user')
   expect(discovered.settings.layers.get('tailscale')).toBe('project')
+})
+
+it('lets a personal project file enable, live, an extension the user settings disable', async () => {
+  const { home, projectRoot, server } = await fixture(
+    JSON.stringify({ extensions: { disable: ['diagrams'] } }),
+  )
+  const diagrams = () => server.extensions.info().find((entry) => entry.name === 'diagrams')
+  expect(diagrams()?.enabled).toBe(false)
+  const personal = projectHome(decisionRoot(projectRoot), home)
+  await mkdir(personal, { recursive: true })
+  await writeFile(
+    join(personal, 'settings.json'),
+    JSON.stringify({ extensions: { enable: ['diagrams'] } }),
+  )
+  await until(() => diagrams()?.enabled === true)
+  expect(diagrams()?.layer).toBe('personal')
 })
 
 it('turns the updater on by default, and keeps it off for a user who disabled it', async () => {

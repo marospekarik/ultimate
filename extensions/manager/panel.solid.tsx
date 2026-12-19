@@ -55,6 +55,8 @@ function decided(extension: ExtensionInfo, local: boolean): [string, string] {
     return ['your settings', `${state}: ~/.ultimate/settings.json ${verb} it`]
   if (extension.layer === 'project')
     return ['project settings', `${state}: this project's .ultimate/settings.json ${verb} it`]
+  if (extension.layer === 'personal')
+    return ['your project settings', `${state}: your settings.json for this project ${verb} it`]
   return ['its folder', 'On: extension folders of yours and of this project are on by default']
 }
 
@@ -628,7 +630,12 @@ function ExtensionList(props: { system: SystemInfo }) {
     setNotes(without(name))
     try {
       await api.action(SetExtensionAction, { name, enabled, scope: savingTo })
-      if (savingTo === 'user' && extension.layer === 'project' && projectSetup) {
+      if (extension.layer === 'personal') {
+        const note = `Saved; your settings for this project keep it ${extension.enabled ? 'on' : 'off'} here.`
+        setNotes((previous) => ({ ...previous, [name]: note }))
+        setToggleAnnouncement(`${name}: ${note}`)
+        remountFocus = undefined
+      } else if (savingTo === 'user' && extension.layer === 'project' && projectSetup) {
         const note = `Saved everywhere; this project's settings keep it ${extension.enabled ? 'on' : 'off'} here.`
         setNotes((previous) => ({ ...previous, [name]: note }))
         setToggleAnnouncement(`${name}: ${note}`)

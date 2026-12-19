@@ -1,18 +1,25 @@
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { useProjectSetup } from './project-setup.ts'
+import { decisionRoot, useProjectSetup } from './project-setup.ts'
+import { projectHome } from './project-paths.ts'
 import { isMissing } from './errors.shared.ts'
 
 export function extensionSettingsFiles(projectRoot: string, userHome = homedir()) {
-  return [join(userHome, '.ultimate/settings.json'), join(projectRoot, '.ultimate/settings.json')]
+  return [
+    join(userHome, '.ultimate/settings.json'),
+    join(projectRoot, '.ultimate/settings.json'),
+    join(projectHome(decisionRoot(projectRoot), userHome), 'settings.json'),
+  ]
 }
+
+const layerNames = ['user', 'project', 'personal'] as const
 
 const validLayers = new Map<string, Map<string, boolean>>()
 
 export async function extensionSettings(projectRoot: string, userHome?: string) {
   const overrides = new Map<string, boolean>()
-  const layers = new Map<string, 'user' | 'project'>()
+  const layers = new Map<string, (typeof layerNames)[number]>()
   const contents: (string | null)[] = []
   const notices: string[] = []
   for (const [index, path] of extensionSettingsFiles(projectRoot, userHome).entries()) {
@@ -51,7 +58,7 @@ export async function extensionSettings(projectRoot: string, userHome?: string) 
     }
     for (const [name, enabled] of validLayers.get(path) ?? []) {
       overrides.set(name, enabled)
-      layers.set(name, index === 0 ? 'user' : 'project')
+      layers.set(name, layerNames[index])
     }
     contents.push(content)
   }

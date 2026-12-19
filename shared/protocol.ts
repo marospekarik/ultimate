@@ -89,7 +89,7 @@ export interface ExtensionInfo {
   offForMissing?: string[]
   source: 'builtin' | 'user' | 'project'
   replaces?: 'builtin'
-  layer: 'default' | 'user' | 'project' | 'folder'
+  layer: 'default' | 'user' | 'project' | 'personal' | 'folder'
   path: string
   actions: string[]
   events: string[]
