@@ -323,11 +323,6 @@ const installHint =
   'pnpm install failed in the host clone: run `pnpm install --frozen-lockfile` there before restarting.'
 const remote = (cwd: string, signal: AbortSignal, ...args: string[]) =>
   git({ cwd, signal, timeout: slowGitTimeoutMs }, ...args)
-const fetchRetryingLock = (cwd: string, signal: AbortSignal, ...args: string[]) =>
-  remote(cwd, signal, 'fetch', ...args).catch((error: unknown) => {
-    if (signal.aborted || !failure(error).includes('cannot lock ref')) throw error
-    return remote(cwd, signal, 'fetch', ...args)
-  })
 const rewriteTree = (cwd: string, ...args: string[]) =>
   git({ cwd, timeout: slowGitTimeoutMs }, ...args)
 
@@ -937,7 +932,7 @@ export function createLander(
                 settings.push &&
                 (await remote(path, signal, 'ls-remote', settings.push, `refs/heads/${target}`))
               ) {
-                await fetchRetryingLock(path, signal, '-q', settings.push, target)
+                await remote(path, signal, 'fetch', '-q', settings.push, target)
                 const fetched = await git(path, 'rev-parse', 'FETCH_HEAD')
                 if (
                   !(await contains(path, fetched, 'HEAD')) &&
@@ -961,7 +956,7 @@ export function createLander(
                 const { remote: name, base: branch } = settings.pr
                 if (await remote(path, signal, 'ls-remote', name, `refs/heads/${branch}`)) {
                   await step(run, `fetching ${name}/${branch}`)
-                  await fetchRetryingLock(path, signal, '-q', name, branch)
+                  await remote(path, signal, 'fetch', '-q', name, branch)
                   await git(path, 'checkout', '-q', '--detach', '--force', 'FETCH_HEAD')
                   base = await git(path, 'rev-parse', 'HEAD')
                 } else
@@ -1166,9 +1161,10 @@ export function createLander(
         const { remote: name, base: branch } = prSettings
         const { target } = entry
         try {
-          await fetchRetryingLock(
+          await remote(
             source,
             signal,
+            'fetch',
             '-q',
             name,
             `+refs/heads/${branch}:refs/remotes/${name}/${branch}`,
