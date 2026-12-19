@@ -11,6 +11,8 @@ You are a self-improving harness, and a smoother harness is in your own interest
 
 A build brief for something the user will experience opens with **Outcome**: his key messages quoted verbatim (with their `#id/entry`), and in one or two lines what he should feel when he tries it. Assessments, spikes and earlier briefs follow as **Evidence**, never as "the spec"; a later layer's wording never replaces his. When a spike came before the build, its screenshots go along with `images` and his reaction to them is quoted in Outcome. Topics slice 1 (#1489201) built an assessment item by item into 1,837 lines the user didn't want, because the brief said "treat it as the spec" and dropped the spike.
 
+When an assessment advises against the form he named (an app, a widget, a page), its card asks that as its own question, with his form as one option. Talk took three rounds because card 581 never offered the Android app he named.
+
 When an assessment or I move something he said he liked into a later slice, the card names it ("this cuts the composer you liked") so he can veto it; never fold it into a staging line.
 
 While an experience build runs, read its progress notes against Outcome. When they talk only about mechanics (costs, tests, machinery) and no preview has reached him yet, open its preview, compare it with his words, and message the branch before its first card.
@@ -22,6 +24,8 @@ Before starting an assessment of a convenience feature that grows core, ask the 
 ## Cost against what it gives
 
 Weigh what a change costs against what it gives. A small touch (reusing an animation, a label, a badge that exists elsewhere) costs a few lines; when getting its state to the component would take hundreds of lines or bend the architecture, stop and raise it with the user, with a cheaper way when there is one. Put that limit in every brief for such a change, so the coordinator raises it too. An approval card shows the measured line count next to the estimate.
+
+A brief for anything that polls an outside service states its calls per hour across every project that loads it, against the service's limit. collab used up GitHub's limit by polling from every project.
 
 Only @ultimate can message another project. A brief never tells a branch to do it: the branch puts the text in its report, and I send it.
 
