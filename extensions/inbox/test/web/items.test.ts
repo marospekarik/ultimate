@@ -190,3 +190,9 @@ it('shows a question’s gist as plain text', () => {
   })
   expect(toRow({ key: 'message:1', at: 0, message }).gist).toBe('Pick a release window')
 })
+
+it('carries the person a provided item is from onto its row', () => {
+  const person = { name: 'maros', avatar: 'https://example.test/m.png' }
+  const [entry] = inboxItems([], [[{ ...item('circle:a', 1), person }]])
+  expect(toRow(entry).person).toEqual(person)
+})
