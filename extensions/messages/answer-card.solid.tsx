@@ -79,8 +79,10 @@ function AnswerCard(props: CardProps & { id: number }) {
   const marksOn = (question: string) =>
     marks()
       .flat()
-      .flatMap(({ who, answers }) =>
-        answers.flatMap((a) => (a.question === question ? [{ who, answer: a.answer }] : [])),
+      .flatMap(({ who, answers, avatar }) =>
+        answers.flatMap((a) =>
+          a.question === question ? [{ who, avatar, answer: a.answer }] : [],
+        ),
       )
   const [cards, setCards] = useUiState<Record<string, CardState>>(CARDS_KEY, {})
   const state = createMemo(() => cardOf(cards(), card(), questions()))

@@ -521,7 +521,7 @@ it('holds Send while a note’s file uploads, then sends it to the asker as an a
   await registry.setLoaders({})
 })
 
-it('marks the options another person chose, and their own words under the question', async () => {
+it('marks the options other people chose with their photo or initials, and their own words under the question', async () => {
   await registry.setLoaders({
     '/extensions/collab/web.solid.tsx': async () => ({
       default: {
@@ -538,6 +538,11 @@ it('marks the options another person chose, and their own words under the questi
                         { question: 'Land it?', answer: 'After the demo' },
                       ],
                     },
+                    {
+                      who: 'tom',
+                      avatar: 'https://example.test/tom.png',
+                      answers: [{ question: 'Where should it sit?', answer: 'Status line' }],
+                    },
                   ]
                 : [],
           ),
@@ -552,6 +557,9 @@ it('marks the options another person chose, and their own words under the questi
     (mark) =>
       `${mark.closest('[data-question]')?.getAttribute('data-question')} ${mark.parentElement?.textContent}`,
   )
-  expect(marked).toEqual(['0 Status linevavo', '1 vavoAfter the demo'])
+  expect(marked).toEqual(['0 Status lineVvavotom', '0 Status lineVvavotom', '1 VvavoAfter the demo'])
+  expect(
+    [...card.querySelectorAll('[data-option-mark] img')].map((img) => img.getAttribute('src')),
+  ).toEqual(['https://example.test/tom.png'])
   await registry.setLoaders({})
 })

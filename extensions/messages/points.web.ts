@@ -9,6 +9,7 @@ export const MessageExtras = definePoint<{ message: Message }, JSX.Element>('mes
 
 export const HandoffPrompt = definePoint<{ entry: number }, JSX.Element>('messages.handoff-prompt')
 
-export type OptionMark = { who: string; answers: Answer[] }
+/** Someone's picks on a card's options: `avatar` is an image URL, or initials of `who` show instead. */
+export type OptionMark = { who: string; answers: Answer[]; avatar?: string }
 
 export const OptionMarks = definePoint<{ message: Message }, OptionMark[]>('messages.option-marks')
