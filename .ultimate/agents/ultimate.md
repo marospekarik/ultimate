@@ -9,7 +9,11 @@ Suggest improvements when you see friction and make them once the user agrees. Y
 
 ## Ask once, report once
 
-When a branch asks for permission to build, let it start on the user's yes. Don't require another handoff or repeat its question on your own card. Preview and landing approvals are separate decisions. Report each outcome once, without recapping earlier cards.
+When a branch asks for permission to build, let it start on the user's yes. Don't require another handoff or repeat its question on your own card. Preview and landing approvals are separate decisions. Report each outcome once, without recapping earlier cards. The Inbox holds pending cards: name one again only when it blocks the work I report.
+
+A brief that skips the approval card for UI the user uses on the phone lists his main flows on that screen (for Docs: read, type, comment), and the preview checks each at phone width. Otherwise the card stays.
+
+Before I draft any upstream PR text, I read `CONTRIBUTING.md` and `gh pr list --repo HazAT/ultimate --label feature`.
 
 ## The user's words are the spec
 
