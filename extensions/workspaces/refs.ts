@@ -80,6 +80,19 @@ export type LandedData = {
  */
 export const SubmissionLanded = defineEvent<LandedData>('workspaces.landed')
 /**
+ * PR mode: the lander pushed submission `submission` of `conversationId` to the head branch of open PR `pr` at `url`
+ * on `remote`; `sha` is the pushed tip. Emitted in the commit that marks the entry `pr`, before any merge.
+ */
+export const SubmissionPushed = defineEvent<{
+  submission: string
+  conversationId: ConversationId
+  pr: number
+  url: string
+  head: string
+  remote: string
+  sha: string
+}>('workspaces.pushed')
+/**
  * The lander gave up on submission `submission` of `conversationId` without landing it, for `reason`. Emitted in the
  * commit that records the outcome; it fails `workspaces.landed`, so a wait on that ends with it.
  */

@@ -26,7 +26,13 @@ import { runGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import { landingWeight } from '../../lib/token-weight.ts'
 import { formatStaleRef, projectFiles, staleRefs, touchedBy } from '../../lib/stale-refs.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { CheckCache, CheckRan, SubmissionFailed, SubmissionLanded } from './api.ts'
+import {
+  CheckCache,
+  CheckRan,
+  SubmissionFailed,
+  SubmissionLanded,
+  SubmissionPushed,
+} from './api.ts'
 import type { CachedCheckPass } from './api.ts'
 import { decidePolls, parsePr, quoteMentions, realGh } from './pr.ts'
 import type { Gh, PrState } from './pr.ts'
@@ -866,6 +872,15 @@ export function createLander(
       delete saved.step
       await log(tx, runtime.conversationId, saved, {
         step: `${updated ? 'updated' : 'opened'} PR #${opened.number}`,
+      })
+      await host.emit(tx, SubmissionPushed, {
+        submission: id,
+        conversationId: entry.conversationId,
+        pr: opened.number,
+        url: opened.url,
+        head: branch,
+        remote: pr.remote,
+        sha,
       })
       return { status: 'running', checkpoint: { phase: 'next' } }
     }, context)
