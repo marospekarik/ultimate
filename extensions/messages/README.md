@@ -167,8 +167,9 @@ the message is never the user's.
   once delivered. It logs the message and creates the `messages.tell` task in one commit, with a receipt by tool call,
   so a rerun of the call posts nothing new; the task posts the target's `messages.remote` action, located as codemode's
   `{ project }` reads are (`lib/remote.ts`), and settles the message `delivered` or `failed`. A crash before it settles
-  posts again with the same key. `reply: true` is refused: it is one-way.
-- **Target:** `remote { key, text, reply: false, from }` delivers to its own primary agent only, as `Message from
+  posts again with the same key. `reply: true` is refused: it is one-way. `wake: false` posts `note: true`, and the
+  target leaves it as a note its @ultimate reads with its next input, starting no run; `steer` and `images` are refused.
+- **Target:** `remote { key, text, reply: false, note?, from }` delivers to its own primary agent only, as `Message from
   @ultimate@<project> on <machine> (another project's Ultimate, not the user)`, naming the `message` call that
   answers it; a repeated key delivers once. `reply: true`, sent by an Ultimate from before messages were one-way, is
   refused with an error asking to update it, so its send fails at once instead of waiting.

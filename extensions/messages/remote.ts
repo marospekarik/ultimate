@@ -65,7 +65,7 @@ const TellReceipts = defineDoc<
 export async function tell(
   host: ExtensionHost,
   from: ConversationId,
-  input: { project: string; machine?: string; text: string; reply?: boolean },
+  input: { project: string; machine?: string; text: string; reply?: boolean; note: boolean },
   call: { taskId: TaskId; callId: string },
   ctx: Context,
 ) {
@@ -87,7 +87,7 @@ export async function tell(
 async function post(
   host: ExtensionHost,
   from: ConversationId,
-  input: { project: string; machine?: string; text: string },
+  input: { project: string; machine?: string; text: string; note: boolean },
   call: { taskId: TaskId; callId: string },
   ctx: Context,
 ) {
@@ -116,14 +116,20 @@ async function post(
       from,
       to: 'remote',
       reply: false,
-      steer: true,
+      steer: !input.note,
     })
     const posting = await tx.createTask(
       tellTask(),
       {
         message: message.id,
         target: { url: target.url, label: target.label },
-        args: { key: remote.key, text: input.text, reply: false, from: self },
+        args: {
+          key: remote.key,
+          text: input.text,
+          reply: false,
+          from: self,
+          ...(input.note ? { note: true as const } : {}),
+        },
       },
       { conversationId: from, ownership: { kind: 'conversation' } },
     )
@@ -142,6 +148,7 @@ export const tellTask = () =>
         text: string
         reply: false
         from: { project: string; machine: string }
+        note?: true
       }
     },
     number
@@ -180,6 +187,7 @@ export async function remoteAction(args: JsonValue, { host }: ActionContext) {
       `${self.project} on ${self.machine} takes only one-way messages: update Ultimate on ${sender.machine}, or send with reply: false. Its answer, if any, comes back as its own message.`,
     )
   }
+  const note = input.note === true
   const to = await host.need(SubagentsApi).standing('ultimate', BACKGROUND_CONTEXT)
   const toLabel = await senderName(host, to, BACKGROUND_CONTEXT)
   return host.harness().commit(async (tx) => {
@@ -199,14 +207,14 @@ export async function remoteAction(args: JsonValue, { host }: ActionContext) {
       from: 'remote',
       to,
       reply: false,
-      steer: true,
+      steer: !note,
     })
     await tx.createTask(
       delivery(host),
       {
         message,
-        steer: true,
-        note: false,
+        steer: !note,
+        note,
         fromLabel: remoteLabel(sender),
         toLabel,
       },

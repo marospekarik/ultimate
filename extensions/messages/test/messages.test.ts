@@ -2347,6 +2347,28 @@ it("delivers another Ultimate's one-way message to @ultimate only, labelled as i
   // Its answer stays here: nothing posts back.
   expect(other.posted).toEqual([])
 })
+it("leaves another project's @ultimate a note with wake: false, starting no run there", async () => {
+  const other = await otherUltimate(() => [200, { result: 9 }])
+  const f = await remoteFixture(other.url)
+  await f.send('project:poe2-rust', 'FYI: hub moved', { wake: false })
+  expect(await lastResult(f)).toContain('left as a note in poe2-rust as its message 9.')
+  expect(other.posted.map((p) => p.body)).toEqual([
+    expect.objectContaining({ text: 'FYI: hub moved', note: true }),
+  ])
+  const before = (await f.opened.root.context(context)).entries.length
+  const id = await actions.remote(
+    { key: 'n1', text: 'Quiet item', reply: false, note: true, from },
+    f.action(),
+  )
+  await until(async () => (await f.log())!.messages.find((m) => m.id === id)?.state === 'delivered')
+  const added = (await f.opened.root.context(context)).entries.slice(before)
+  expect(added.find((e) => e.kind === 'board.message')?.data).toMatchObject({
+    text: 'Quiet item',
+    delivery: 'note',
+  })
+  expect(added.filter((e) => e.kind === 'pi.assistant')).toHaveLength(0)
+  expect(f.observed.filter((text) => text.includes('Quiet item'))).toEqual([])
+})
 /** The text of conversation `id`'s newest tool result. */
 async function lastResult(f: Awaited<ReturnType<typeof fixture>>, id = ROOT_CONVERSATION_ID) {
   const conversation = (await f.opened.harness.conversation(id, context))!
@@ -2361,8 +2383,8 @@ it("messages another project's @ultimate one-way, and refuses reply: true at bot
   await f.send('project:poe2-rust', 'Did it land?', { reply: true })
   expect(await lastResult(f)).toContain('A message to another project is one-way')
   expect(other.posted).toEqual([])
-  await f.send('project:poe2-rust', 'A note', { wake: false })
-  expect(await lastResult(f)).toContain('carries only text: leave out wake, steer and images')
+  await f.send('project:poe2-rust', 'Now', { steer: true })
+  expect(await lastResult(f)).toContain('carries only text and wake: leave out steer and images')
   expect(other.posted).toEqual([])
   for (const reply of [undefined, false]) {
     await f.send('project:poe2-rust', 'Landed abc.', reply === undefined ? {} : { reply })
