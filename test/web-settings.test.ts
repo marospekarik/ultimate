@@ -37,8 +37,15 @@ test('a settings save rebuilds the web UI only when it changes which extensions 
       retired: {},
     }),
   )
+  build.mockImplementation(async (_command, args = []) => {
+    const request = JSON.parse(args[1]) as WebBuildRequest
+    await mkdir(request.outDir, { recursive: true })
+    await writeFile(join(request.outDir, 'index.html'), '<head></head>')
+    await writeFile(request.resultFile, JSON.stringify({ inputs: [] }))
+    return { stdout: '', stderr: '' }
+  })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   let change: ((file: string) => Promise<void> | void) | undefined
-  const rebuildRequested = vi.fn<() => number>(() => 0)
   const web = await createWeb({
     ultimateRoot,
     projectRoot,
@@ -54,7 +61,7 @@ test('a settings save rebuilds the web UI only when it changes which extensions 
       } as never),
     before: async () => {},
     held: () => false,
-    pages: rebuildRequested,
+    pages: () => 0,
     changed: () => {},
     notice: (message) => expect.fail(message),
   })
@@ -64,10 +71,13 @@ test('a settings save rebuilds the web UI only when it changes which extensions 
   }
 
   await save({ fast: true, model: 'other/model' })
-  expect(rebuildRequested).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(150)
+  expect(build).not.toHaveBeenCalled()
 
   await save({ fast: true, extensions: { enable: ['sounds'] } })
-  expect(rebuildRequested).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(150)
+  await until(() => !web.info().building)
+  expect(build).toHaveBeenCalledOnce()
   await web.close()
 })
 
