@@ -163,7 +163,7 @@ export function rendered() {
 }
 
 let leavingForAnotherOrigin = false
-if ('navigation' in window)
+if ('navigation' in globalThis)
   navigation.addEventListener('navigate', (event) => {
     leavingForAnotherOrigin = new URL(event.destination.url).origin !== location.origin
   })

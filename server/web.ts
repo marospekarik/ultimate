@@ -344,7 +344,8 @@ export async function createWeb(options: {
   function touched(file: string) {
     pending.add(relative(ultimateRoot, file).startsWith('..') ? file : relative(ultimateRoot, file))
     stale = true
-    scheduleUpdate()
+    scheduleUpdate.cancel()
+    if (options.pages() > 0 || servableWhileStale) scheduleUpdate()
   }
   const inside = (file: string, root: string) => file === root || file.startsWith(root + sep)
   const tests = (file: string) =>
@@ -417,7 +418,6 @@ export async function createWeb(options: {
     async rebuild() {
       stale = true
       if (options.pages() > 0 || building) await buildUntilFreshSerially()
-      else scheduleUpdate()
     },
     async handle(request: IncomingMessage, response: ServerResponse) {
       if (!manifest && !building) stale = true
