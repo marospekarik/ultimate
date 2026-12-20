@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { privateModelsStore, projectHome } from '../lib/project-paths.ts'
 import type { Source } from '../lib/project-paths.ts'
 import { compareExtensions } from '../lib/discovery.ts'
+import { storedImages } from '../lib/images.ts'
 import { acquireLock } from '../lib/lock.ts'
 import { identify } from '../lib/process-group.ts'
 import { join } from 'node:path'
@@ -41,6 +42,7 @@ import type {
 } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { createNodePhotonImages } from '@earendil-works/pi-durable/images/node'
+import { createFitImagesExtension } from '@earendil-works/pi-durable/images/fit'
 // Pi upstream: @earendil-works/pi-durable@1.10.0 src/storage/sqlite/node.ts — opens the connection as openNodeSqliteStorage does, keeping the DatabaseSync so ultimate.sql can check its statements. Drop when Pi exposes a statement authorizer.
 import { NodeSqliteDatabase } from '@earendil-works/pi-durable/storage/sqlite/node'
 import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite'
@@ -185,6 +187,8 @@ export async function prepareHarness(options: HostOptions, holdWebForSwap?: Hold
   const trace = callTrace(join(home, 'trace.sqlite'))
   const modelCalls = modelTrace(trace)
   registry.install(modelCalls.extension)
+  const images = storedImages(await createNodePhotonImages())
+  registry.install(createFitImagesExtension(images))
   const guardedRuntime = guardToolArguments(runtime, modelCalls)
   const contextWindow = (provider: string, modelId: string) =>
     guardedRuntime.getModel(provider, modelId)?.contextWindow
@@ -277,7 +281,7 @@ export async function prepareHarness(options: HostOptions, holdWebForSwap?: Hold
     v2Migration: () => migrationSummary,
     draining: drainer.current,
     restart: drainer.restart,
-    images: await createNodePhotonImages(),
+    images,
     ultimateRoot,
     projectRoot,
     userHome,

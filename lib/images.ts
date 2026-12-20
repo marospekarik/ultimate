@@ -1,5 +1,6 @@
 import type { ConversationId, EntryId, EntryRecord, Tx } from '@earendil-works/pi-durable'
 import { int, lit, union } from '@earendil-works/pi-schema'
+import type { ImageLimits, ImageProcessor } from '@earendil-works/pi-durable/tools'
 import { imagesOf, latestImagesEntry } from './entries.shared.ts'
 import { imageMimeTypes, maxImageBytes, maxImages } from '../shared/protocol.ts'
 
@@ -42,3 +43,20 @@ export const imagesParameter = union([lit('latest'), int({ minimum: 1 })], {
   description:
     'Forward images from your conversation: "latest" for those of this turn (your current input, or a tool result such as a screenshot since; it fails when there are none), or an entry id for older ones.',
 })
+
+export const storedImageLimits: ImageLimits = {
+  maxWidth: 1568,
+  maxHeight: 1568,
+  maxBytes: 1024 * 1024,
+}
+
+export function storedImages(processor: ImageProcessor): ImageProcessor {
+  return {
+    prepare: (bytes, mimeType, limits) =>
+      processor.prepare(bytes, mimeType, {
+        maxWidth: Math.min(limits.maxWidth, storedImageLimits.maxWidth),
+        maxHeight: Math.min(limits.maxHeight, storedImageLimits.maxHeight),
+        maxBytes: Math.min(limits.maxBytes, storedImageLimits.maxBytes),
+      }),
+  }
+}
