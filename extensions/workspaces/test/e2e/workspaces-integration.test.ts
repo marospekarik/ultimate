@@ -31,6 +31,7 @@ import {
   CheckRan,
   SubmissionFailed,
   SubmissionLanded,
+  SubmissionPushed,
   WorkspacesApi,
 } from '../../api.ts'
 import lineage, { startBranch } from '../../../lineage/server.ts'
@@ -2917,6 +2918,19 @@ it.concurrent('pr mode: pushes the branch, opens a PR without moving the target,
     .results[submission]
   expect(result).toMatchObject({ outcome: 'landed', sha: tip, base: before, pr: { number: 7 } })
   expect(result.steps.map((row) => row.step)).toContain('opened PR #7')
+  expect(await f.host.eventLog.recent({ events: [SubmissionPushed] })).toMatchObject([
+    {
+      data: {
+        submission,
+        conversationId: id,
+        pr: 7,
+        url: 'https://github.com/example/my-app/pull/7',
+        head: workspace.branch,
+        remote: 'origin',
+        sha: tip,
+      },
+    },
+  ])
 })
 it.concurrent('pr mode: a PR closed without merging fails the submission', async () => {
   const { paths } = await withRemote()

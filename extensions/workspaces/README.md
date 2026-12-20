@@ -176,6 +176,9 @@ pushes to that open PR's head branch instead of opening a new PR. Tests replace 
   failed: submission, submitter and `at`, `sha`, `base`, `target`, lander, divergence, the submit-time subject, the
   first ten commits with `commitCount`, the first eight paths and `pushed`. `landings { limit? }` returns the newest,
   for the sidebar's Landed section.
+- `workspaces.pushed` (`SubmissionPushed`), PR mode only: emitted in the commit that marks a submission `pr`, once per
+  push to its PR branch: submission, submitter, `pr` number, `url`, `head` branch, `remote` and the pushed `sha`. Wake
+  on it to follow a PR when it opens or updates; `workspaces.landed` comes only when the PR merges.
 - `workspaces.landing-failed` (`SubmissionFailed`): submission, submitter, target and `reason`. It `fails`
   `workspaces.landed`, so a wait on a landing ends with it.
 - `workspaces.check` (`CheckRan`): submission, command, `passed`, `failed` or `timeout`, and `ms`, once per run.
