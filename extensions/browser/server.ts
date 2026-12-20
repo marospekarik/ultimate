@@ -6,7 +6,8 @@ import { arr, bool, int, lit, map, obj, opt, str, union, unknown } from '@earend
 import { strEnum } from '../../lib/schema.ts'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { fitImage } from '@earendil-works/pi-durable/images/fit'
-import { DEFAULT_IMAGE_LIMITS, type ImageProcessor } from '@earendil-works/pi-durable/tools'
+import type { ImageProcessor } from '@earendil-works/pi-durable/tools'
+import { storedImageLimits } from '../../lib/images.ts'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 import { groupTarget, identify } from '../../lib/process-group.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -186,12 +187,7 @@ async function capture(
     type: 'png',
     ...(selector ? {} : { fullPage }),
   })
-  const fitted = await fitImage(
-    new Uint8Array(png),
-    'image/png',
-    { ...DEFAULT_IMAGE_LIMITS, maxWidth: 1600, maxHeight: 1600 },
-    images,
-  )
+  const fitted = await fitImage(new Uint8Array(png), 'image/png', storedImageLimits, images)
   return fitted.kind === 'fitted'
     ? { file, image: fitted.image, note: fitted.notes.join(' ') }
     : { file, image: undefined, note: fitted.note }

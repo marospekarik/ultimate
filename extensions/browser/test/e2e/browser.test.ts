@@ -362,7 +362,7 @@ it('saves screenshots at the given path, relative to the conversation cwd, creat
       context,
     )
     expect(tall.output).toEqual([
-      { type: 'text', text: expect.stringMatching(/^Resized from 800x4\d+ to \d+x1600\./) },
+      { type: 'text', text: expect.stringMatching(/^Resized from 800x4\d+ to \d+x1568\./) },
       expect.objectContaining({ type: 'image', mimeType: 'image/png' }),
       { type: 'text', text: expect.stringContaining('PNG: ') },
     ])
