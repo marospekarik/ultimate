@@ -39,6 +39,7 @@ async function serve(home?: string) {
         'Content-Type': 'application/json',
         Origin: server.url,
         'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0',
+        [SOURCE_HEADER]: 'person',
         ...headers,
       },
       body: JSON.stringify(body),

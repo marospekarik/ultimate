@@ -111,7 +111,8 @@ it('labels a request by its browser, with the Tailscale login only behind Serve'
 
 it("names a writer's login only when the page says a person made the request", () => {
   const serve = { 'tailscale-user-login': 'me@example.com', 'x-forwarded-for': '100.64.0.2' }
-  expect(writerDevice(serve).login).toBe('me@example.com')
+  expect(writerDevice({ ...serve, 'x-ultimate-source': 'person' }).login).toBe('me@example.com')
+  expect(writerDevice(serve).login).toBeUndefined()
   expect(writerDevice({ ...serve, 'x-ultimate-source': 'agent' })).toEqual({
     device: 'desktop other',
     address: '100.64.0.2',

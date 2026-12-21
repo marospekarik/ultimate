@@ -79,11 +79,11 @@ tailscaleCgnatAndUlaRanges.addSubnet('fd7a:115c:a1e0::', 48, 'ipv6')
 export function sourceOf(headers: IncomingHttpHeaders): UiSource {
   return {
     source:
-      headers[SOURCE_HEADER] === 'agent'
-        ? 'agent'
+      headers[SOURCE_HEADER] === 'person'
+        ? 'person'
         : headers[SOURCE_HEADER] === 'app'
           ? 'app'
-          : 'person',
+          : 'agent',
   }
 }
 

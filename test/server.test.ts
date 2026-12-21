@@ -190,6 +190,28 @@ export const actions = { ping: async () => 'pong', revoke: async () => { remove(
     expect((await headersOf('/api/models')).get('Cache-Control')).toBe('no-store')
     expect((await headersOf('/')).get('Cache-Control')).not.toBe('no-store')
   })
+  it('names a request a person only when the page says so', async () => {
+    const { server } = await fixture(false, {
+      who: `import { defineExtension } from '@earendil-works/pi-durable'
+export default () => defineExtension({ name: 'who' })
+export const actions = { who: async (_args, ctx) => ctx.by.source }`,
+    })
+    const who = async (headers: Record<string, string> = {}) =>
+      (
+        await (
+          await fetch(server.url + '/api/extensions/who/actions/who', {
+            method: 'POST',
+            headers: { origin: server.url, ...headers },
+            body: '{}',
+          })
+        ).json()
+      ).result
+    // A local script that sends only an Origin header called person-only actions as the person.
+    expect(await who()).toBe('agent')
+    expect(await who({ 'x-ultimate-source': 'unknown' })).toBe('agent')
+    expect(await who({ 'x-ultimate-source': 'app' })).toBe('app')
+    expect(await who({ 'x-ultimate-source': 'person' })).toBe('person')
+  })
   it('revokes a deferred verifier in flight', async () => {
     const { server } = await fixture(false, {
       deferred: `import { defineExtension } from '@earendil-works/pi-durable'
@@ -580,7 +602,7 @@ export default host => {
                     'tailscale-user-login': login,
                   }
                 : { origin: server.url }),
-              ...(source ? { 'x-ultimate-source': source } : {}),
+              'x-ultimate-source': source ?? 'person',
             },
           },
           (response) => {
