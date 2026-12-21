@@ -578,3 +578,33 @@ it('opens a re-enabled dependent after the provider it needs, whatever their nam
   expect(info('aa-dependent')?.server?.error).toBeUndefined()
   expect(await registered()).toEqual(['aa-dependent', 'aa-dependent'])
 })
+
+it('lists a project requirement as unmet until the extension reaches its minimum version', async () => {
+  const home = await temp()
+  homes.push(home)
+  const projectRoot = join(home, 'project')
+  await mkdir(join(projectRoot, '.ultimate'), { recursive: true })
+  await writeFile(
+    join(projectRoot, '.ultimate/settings.json'),
+    JSON.stringify({ extensions: { require: { circle: '>=0.2.1' } } }),
+  )
+  new ProjectTrustStore(join(home, '.ultimate')).set(projectRoot, true)
+  const server = await fauxServer({
+    ultimateRoot: resolve('.'),
+    projectRoot,
+    userHome: home,
+    home: join(home, 'state'),
+  })
+  servers.push(server)
+  const unmet = () => server.system.current().unmetRequirements
+  expect(unmet()).toEqual([{ name: 'circle', minimum: '0.2.1' }])
+  const folder = join(home, '.ultimate/extensions/circle')
+  const manifest = join(folder, 'ultimate.json')
+  await mkdir(folder, { recursive: true })
+  await writeFile(manifest, JSON.stringify({ id: 'circle', version: '0.2.0' }))
+  server.vite.watcher.emit('addDir', folder)
+  await until(() => unmet()[0]?.version === '0.2.0')
+  await writeFile(manifest, JSON.stringify({ id: 'circle', version: '0.10.0' }))
+  server.vite.watcher.emit('change', manifest)
+  await until(() => unmet().length === 0)
+})

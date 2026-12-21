@@ -77,7 +77,10 @@ export async function createSystem(
   host: PreparedHost,
   watchRepo: Watch,
   url: string,
-  registry: (() => ExtensionInfo[]) & { diagnostics: () => Promise<string[]> },
+  registry: (() => ExtensionInfo[]) & {
+    diagnostics: () => Promise<string[]>
+    unmet: () => SystemInfo['unmetRequirements']
+  },
   emit: (info: SystemInfo) => void,
   notice: (message: string) => void = () => {},
   processInfo: { activationError?: string } = {},
@@ -159,6 +162,7 @@ export async function createSystem(
       web: web(),
       extensions: registry(),
       extensionDiagnostics: await registry.diagnostics(),
+      unmetRequirements: registry.unmet(),
       ...skillInfo(projectSkills(host)),
       contextFiles: loadProjectContextFiles({
         cwd: host.projectRoot,

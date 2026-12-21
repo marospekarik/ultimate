@@ -23,7 +23,7 @@ import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 import { projects } from './project.ts'
 import { discoveryRoots } from '../lib/project-paths.ts'
 import type { ProjectInfo } from './project.ts'
-import { extensionSettingsFiles } from '../lib/extension-settings.ts'
+import { atLeast, extensionSettingsFiles } from '../lib/extension-settings.ts'
 import { watchRoots } from './watch-roots.ts'
 import { actionExec } from './actions.ts'
 import type { ExtensionAction } from './actions.ts'
@@ -596,6 +596,7 @@ export async function loadExtensions(
   ]
   let previousSettings: string | undefined
   let diagnostics: string[] = []
+  let unmet: SystemInfo['unmetRequirements'] = []
   const discoveryFailed = new Set<string>()
   async function discover() {
     const active = await discoverExtensions(host.ultimateRoot, host.projectRoot, host.userHome)
@@ -680,11 +681,17 @@ export async function loadExtensions(
       let readme: string | undefined
       if (files.includes('README.md'))
         readme = (await readFile(join(path, 'README.md'), 'utf8')).trim().split(/\n\s*\n/)[0]
+      const version = files.includes('ultimate.json')
+        ? await readFile(join(path, 'ultimate.json'), 'utf8')
+            .then((text) => (JSON.parse(text) as { version?: unknown }).version)
+            .catch((error: unknown) => notice(`${path}/ultimate.json: ${String(error)}`))
+        : undefined
       const facet = webFacet(files)
       const webError = enabled && facet === 'web.tsx' ? reactFacetRemoved : undefined
       if (webError && !previous?.web?.error) notice(`Extension ${name}: ${webError}`)
       const record: ExtensionInfo = {
         name,
+        ...(typeof version === 'string' ? { version } : {}),
         path,
         source,
         enabled,
@@ -819,6 +826,10 @@ export async function loadExtensions(
     const missing = new Set(apis.missing())
     for (const message of missing) if (!missingApis.has(message)) notice(message)
     missingApis = missing
+    unmet = Object.entries(settings.requirements).flatMap(([name, minimum]) => {
+      const version = records.get(name)?.version
+      return version && atLeast(version, minimum) ? [] : [{ name, minimum, version }]
+    })
     await changed()
   }
   async function reloadSettings() {
@@ -964,6 +975,7 @@ export async function loadExtensions(
   }
   return {
     info: Object.assign(info, {
+      unmet: () => unmet,
       diagnostics: async () => {
         const storedSecrets = new Set(
           (await secretMetadata(host.userHome).catch(meansNone))?.map((secret) => secret.name),

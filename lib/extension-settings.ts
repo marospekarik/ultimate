@@ -13,6 +13,13 @@ export function extensionSettingsFiles(projectRoot: string, userHome = homedir()
   ]
 }
 
+export function atLeast(version: string, minimum: string) {
+  const parts = (text: string) => text.split(/[.-]/, 3).map(Number)
+  const [have, want] = [parts(version), parts(minimum)]
+  const step = have.findIndex((part, index) => part !== want[index])
+  return step === -1 || have[step] > want[step]
+}
+
 const layerNames = ['user', 'project', 'personal'] as const
 
 const validLayers = new Map<string, Map<string, boolean>>()
@@ -22,6 +29,7 @@ export async function extensionSettings(projectRoot: string, userHome?: string) 
   const layers = new Map<string, (typeof layerNames)[number]>()
   const contents: (string | null)[] = []
   const notices: string[] = []
+  const requirements: Record<string, string> = {}
   for (const [index, path] of extensionSettingsFiles(projectRoot, userHome).entries()) {
     if (index === 1 && !useProjectSetup(projectRoot, userHome)) {
       contents.push(null)
@@ -51,6 +59,13 @@ export async function extensionSettings(projectRoot: string, userHome?: string) 
           throw new Error(`extensions.${key} must be an array of names`)
         for (const name of names) layer.set(name, enabled)
       }
+      for (const [name, range] of Object.entries(
+        index === 1 ? (settings.extensions?.require ?? {}) : {},
+      )) {
+        const minimum = /^>=(\d+\.\d+\.\d+)$/.exec(String(range))?.[1]
+        if (!minimum) throw new Error(`extensions.require.${name} must be ">=X.Y.Z"`)
+        requirements[name] = minimum
+      }
       validLayers.set(path, layer)
     } catch (error) {
       if (isMissing(error)) validLayers.delete(path)
@@ -62,5 +77,5 @@ export async function extensionSettings(projectRoot: string, userHome?: string) 
     }
     contents.push(content)
   }
-  return { overrides, layers, contents, notices }
+  return { overrides, layers, contents, notices, requirements }
 }

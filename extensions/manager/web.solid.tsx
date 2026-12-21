@@ -1,9 +1,12 @@
-import { defineWebExtension } from '@/sdk/solid'
+import { defineWebExtension, provide } from '@/sdk/solid'
+import { InboxItems } from '../inbox/ui.solid.tsx'
 import { openSettings, settingsSection } from '../settings/ui.solid.tsx'
 import { ExtensionsPanel, ExtensionsSummary } from './panel.solid.tsx'
+import { useRequirementItems } from './requirements.solid.tsx'
 
 export default defineWebExtension({
   provides: [
+    provide(InboxItems, useRequirementItems),
     settingsSection({
       id: 'extensions',
       title: 'Extensions',

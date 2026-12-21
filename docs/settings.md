@@ -18,7 +18,12 @@ Built-ins are on by default, including `messages` (durable agent messages, @ulti
 `extensions.enable` and `extensions.disable` are name arrays, later layers win, and changes apply live without a
 restart. User/project extension folders are on by default too; `disable` turns off any extension outside the core
 tier, while a core-tier name (`onboarding`, `subagents`, `lineage`, …) is ignored with a notice. Unknown names
-produce a notice. To skip onboarding on a machine whose user knows Ultimate, set `"onboarding": false` in
+produce a notice. A project's committed `.ultimate/settings.json` can state the extension versions it needs:
+`"extensions": { "require": { "circle": ">=0.2.1" } }`. Only `>=X.Y.Z` is supported. Each entry is compared with the
+`version` in the loaded extension's `ultimate.json`; a missing or older one shows an Inbox item until it is met, and an
+extension store such as the Market adds Install or Update to it through the manager's `RequirementActions` point.
+Global extensions are one folder per machine (`~/.ultimate/extensions/<id>/`) shared by every project, so a project
+can only ask for a minimum; for an exact version, commit a copy in `.ultimate/extensions/<id>/`. To skip onboarding on a machine whose user knows Ultimate, set `"onboarding": false` in
 `~/.ultimate/settings.json` (user settings only): no Get ready, while ⌘K Get ready… stays available. Model families (⌘K Model families…, `extensions/models/README.md`) are kept per project in
 `~/.ultimate/model-families.json`, with the first saved ones as the start for projects without their own; `modelFamilies` in
 `~/.ultimate/settings.json` (same shape) sits under both, the user's default for every project on the machine; a
