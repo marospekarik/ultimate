@@ -1,7 +1,7 @@
 import type { EntryRecord } from '@earendil-works/pi-durable'
 import { settle } from '@ui-sdk/core/testing'
 import { createAgent } from '@ui-sdk/solid/agent'
-import { flush, For, useContext } from 'solid-js'
+import { flush, For, Show, useContext } from 'solid-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parseConversationId, parseEntryId } from '../../../../lib/ids.shared.ts'
 import { UI_REVISION } from '../../../../shared/protocol.ts'
@@ -14,7 +14,7 @@ const harness = vi.hoisted(() => ({
   sources: [] as FakeSource[],
   server: undefined as ReturnType<typeof fakeSubscriptions> | undefined,
   writes: [] as UiUpdateRequest['ops'],
-  calls: [] as string[],
+  paths: [] as string[],
   write: vi.fn<UiWrite>(),
   startAction:
     vi.fn<(body: { args: { source: number; text: string; images?: unknown[] } }) => Response>(),
@@ -30,6 +30,7 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
   const fetch = answerReadsWith(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path =
       typeof input === 'string' ? input : input instanceof Request ? input.url : input.href
+    harness.paths.push(path)
     if (path === '/api/extensions/threads/actions/start') {
       const body = JSON.parse(init!.body as string) as {
         args: { source: number; text: string; images?: unknown[] }
@@ -57,7 +58,6 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
           families: [{ name: 'Review', model: 'faux/orion', color: 'blue' }],
         },
       })
-    harness.calls.push(path)
     return harness.server?.handle(path, init) ?? Response.json({ ok: true })
   })
   const store = createStore({
@@ -78,6 +78,7 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
   }
 })
 
+import { shellKeys } from '../../../../web/src/sdk/actions.ts'
 import { registry, store, uiState } from '../../../../web/src/sdk/client.ts'
 import {
   ComposerRedirect,
@@ -144,7 +145,7 @@ let rev = 0
 
 beforeEach(async () => {
   harness.writes.length = 0
-  harness.calls.length = 0
+  harness.paths.length = 0
   rev = 0
   harness.write.mockReset()
   harness.write.mockImplementation(async ({ ops }) => {
@@ -488,7 +489,7 @@ it('sends the family picked in the model chip with the thread and never configur
   flush()
   await store.refreshModels()
   await settle()
-  harness.calls.length = 0
+  harness.paths.length = 0
 
   const find = (label: RegExp) =>
     agent.snapshot().find((item) => !item.offPage && label.test(item.label ?? ''))!
@@ -516,5 +517,56 @@ it('sends the family picked in the model chip with the thread and never configur
       },
     }),
   )
-  expect(harness.calls.filter((path) => /\/(configure|setFamily)$/.test(path))).toEqual([])
+  expect(harness.paths.filter((path) => /\/(configure|setFamily)$/.test(path))).toEqual([])
+})
+
+it('hides the panel on X without concluding or stopping the thread, busy or idle', async () => {
+  const ThreadPanel = threadsWeb.panels![0].component
+  function PanelProbe() {
+    const panels = usePanels()
+    return (
+      <Show when={panels.open()}>
+        <ThreadPanel />
+      </Show>
+    )
+  }
+  const view = renderSolid(() => (
+    <ExtensionName value="threads">
+      <PanelProbe />
+    </ExtensionName>
+  ))
+  const hide = () => view.querySelector<HTMLButtonElement>(`[aria-label="Hide thread #${thread}"]`)
+  const settled = async () => {
+    await uiState.flush()
+    await settle()
+    flush()
+  }
+
+  for (const busy of [true, false]) {
+    stream().send('conversations', [
+      { id: ultimate, busy: false, title: '@ultimate', label: 'agent' },
+      { id: thread, busy, title: 'Side thread', label: 'thread' },
+    ])
+    uiState.receive({
+      [UI_REVISION]: ++rev,
+      [shellKeys.panelOpen]: true,
+      'ext.threads.open': { [ultimate]: thread },
+    })
+    await settled()
+    harness.writes.length = 0
+    harness.paths.length = 0
+
+    harness.write.mockRejectedValueOnce(new Error('denied'))
+    hide()!.click()
+    await settled()
+    expect(hide()).not.toBeNull()
+
+    hide()!.click()
+    await settled()
+    expect(hide()).toBeNull()
+    expect(harness.writes).toEqual([
+      expect.objectContaining({ key: shellKeys.panelOpen, value: false, who: 'person' }),
+    ])
+    expect(harness.paths.filter((path) => /conclude|abort/.test(path))).toEqual([])
+  }
 })
