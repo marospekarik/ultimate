@@ -40,7 +40,7 @@ it('reports a new HEAD after a commit that only touches files no source watcher 
     attach({ add: () => {}, on: () => {}, off: () => {} } as unknown as Parameters<
       Parameters<Watch>[0]
     >[0])
-  const registry = Object.assign(() => [], { diagnostics: async () => [] })
+  const registry = Object.assign(() => [], { diagnostics: async () => [], unmet: () => [] })
   const system = await createSystem(
     host,
     viteIgnoresGitAndThisCommitTouchesNothingElseWatched,

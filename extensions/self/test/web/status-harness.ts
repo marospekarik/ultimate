@@ -87,6 +87,7 @@ export function system({
     execution: { kind: 'node-local', defaultCwd: root },
     project: { root, name: 'ultimate', config: false, decision: null, settings: {} },
     extensionDiagnostics: [],
+    unmetRequirements: [],
     extensions: [],
     skills: [],
     skillDiagnostics: [],

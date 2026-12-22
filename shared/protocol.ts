@@ -83,6 +83,7 @@ export interface ExtensionActionResponse {
 type AlwaysEnabledCore = true
 export interface ExtensionInfo {
   name: string
+  version?: string
   enabled: boolean
   core?: AlwaysEnabledCore
   requires?: string[]
@@ -181,6 +182,7 @@ export interface SystemInfo {
     error?: string
   }
   extensionDiagnostics: string[]
+  unmetRequirements: { name: string; minimum: string; version?: string }[]
   extensions: ExtensionInfo[]
   skills: {
     name: string

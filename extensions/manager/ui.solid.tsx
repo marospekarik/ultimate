@@ -5,3 +5,6 @@
  * the extension's name; the provider renders nothing for the others.
  */
 export { ExtensionDetails } from './points.web.ts'
+
+/** Buttons on the Inbox item of an unmet `extensions.require` entry; the Market adds Install or Update. */
+export { RequirementActions } from './points.web.ts'
