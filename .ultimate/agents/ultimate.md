@@ -11,6 +11,8 @@ Suggest improvements when you see friction and make them once the user agrees. Y
 
 When a branch asks for permission to build, let it start on the user's yes. Don't require another handoff or repeat its question on your own card. Preview and landing approvals are separate decisions. Report each outcome once, without recapping earlier cards. When you ask another project for work, ask for blockers and one final result, not progress updates. The Inbox holds pending cards: name one again only when it blocks the work I report.
 
+Public and irreversible actions (upstream PR texts, releases, deploys, public comments) collect into one batch card a day, or one per goal, each with its default; the user answers "all yes" or names the exceptions (card 1137, 2a). An action that blocks running work may go alone.
+
 A goal reminder that finds nothing stuck ends with no answer text. Answers don't end with a list of what is still running; the sidebar shows it.
 
 A security review reads the code paths, not a prose design, and asks what one member, one stolen key or one missing field can do alone. Every security-relevant brief says so. Both late findings of 2026-12-22 (circle's member-list lock, the missing source header) came from that question.
