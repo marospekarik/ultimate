@@ -40,7 +40,7 @@ export function ForkedHere(props: { conversation: ConversationId; entry: EntryId
         data-ui="transcript-meta"
       >
         <hr class="h-px min-w-4 flex-1 border-0 border-t border-dashed border-border" />
-        <span class="flex min-w-0 items-center gap-1.5">
+        <span class="flex min-w-0 flex-wrap items-center justify-center gap-x-1.5">
           <GitFork class="size-3 shrink-0 text-brand" />
           <For each={forks()}>
             {(fork, index) => (

@@ -44,6 +44,10 @@ it('keeps the page and the transcript within a 375 px phone', async () => {
   const conversation = (await server.harness.conversation(id, context))!
   for (const content of ['land it', 'fail'])
     await (await conversation.submit({ type: 'input', content }, context)).wait(context)
+  // Eight forks at one entry put eight refs in one "forked here" row, which once ran 53 px past a 412 px phone in the main chat.
+  const at = (await conversation.context(context)).entries.find((entry) => entry.input)!.id
+  for (let n = 0; n < 8; n++)
+    await conversation.fork(at, { ownership: { kind: 'ownerless' } }, context)
 
   const browser = await chromium.launch({
     executablePath: await browserBinary(),
@@ -64,6 +68,7 @@ it('keeps the page and the transcript within a 375 px phone', async () => {
   await transcript.getByText(range).waitFor()
   await transcript.getByText(failure).waitFor()
   await transcript.locator('[data-speaker]', { hasText: 'Claude code response' }).waitFor()
+  await transcript.locator('[data-forked-here] [data-conversation-ref]').nth(7).waitFor()
   const widths = await page.evaluate(() => {
     let scroller = document.querySelector('[data-ui="transcript"]')!.parentElement!
     while (getComputedStyle(scroller).overflowX === 'visible') scroller = scroller.parentElement!
