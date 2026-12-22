@@ -42,6 +42,7 @@ import type { Landed, LanderEntry, LanderOutcome, QueueEntry, WorkspaceIndex } f
 import { LanderLog } from './entries.shared.ts'
 import { restartBadge, restartLine } from './restart.shared.ts'
 import { LanderReportEntry } from './refs.ts'
+import { whileHoldingLandingLock } from './landing-lock.ts'
 
 const recentSubmitCardOutcomeLimit = 50
 export async function landerPath(home: string, source: string, settings: JsonObject) {
@@ -1058,8 +1059,9 @@ export function createLander(
           if (settings.pr) return await openPullRequest(run, index, settings.pr, integrated)
           await step(run, 'fast-forwarding')
           let refused: string | undefined
-          const moved = await serializeSourceWrites(source, async () => {
-            const current = await git(source, 'rev-parse', `refs/heads/${target}`)
+          const targetTip = () => git(source, 'rev-parse', `refs/heads/${target}`)
+          const fastForward = async () => {
+            const current = await targetTip()
             const replayAfterFastForward = current === integrated
             if (replayAfterFastForward) return false
             if (current !== base) return true
@@ -1077,10 +1079,15 @@ export function createLander(
                 )
               else await git(source, 'update-ref', `refs/heads/${target}`, integrated, base)
             } catch (error) {
+              const tipAfterRefusal = await targetTip()
+              if (tipAfterRefusal !== base) return tipAfterRefusal !== integrated
               refused = failure(error)
             }
             return false
-          })
+          }
+          const moved = await serializeSourceWrites(source, () =>
+            whileHoldingLandingLock(source, fastForward),
+          )
           if (refused)
             return fail(
               run,
